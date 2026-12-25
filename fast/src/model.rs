@@ -80,6 +80,12 @@ pub enum Ty {
     /// A constraint.
     Con,
     Gene,
+    /// These three only occur in models read from SBML. They share the symbol
+    /// of the species or reaction that they belong to.
+    Charge,
+    Chemical,
+    /// A gene product association.
+    Genes,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -336,6 +342,12 @@ pub struct Model {
     pub redirects: Vec<(u32, u32)>,
     pub canon: Vec<Option<UnitDef>>,
     pub fbc: crate::fbc::Fbc,
+
+    // Only for models read from SBML.
+    pub x: crate::xml::Xml,
+    pub sb: crate::sbml::Sbml,
+    pub scratch: Vec<u8>,
+    pub md: Vec<u8>,
 }
 
 impl Model {

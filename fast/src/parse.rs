@@ -40,7 +40,7 @@ fn qualifier(w: &[u8]) -> u8 {
 }
 
 /// `YYYY-MM-DDThh:mm:ssZ` or with `+hh:mm`, everything in range.
-fn good_date(b: &[u8]) -> bool {
+pub fn good_date(b: &[u8]) -> bool {
     let two = |i: usize| (b[i] - b'0') * 10 + b[i + 1] - b'0';
     let shape: &[u8] = match b.len() {
         20 => b"dddd-dd-ddTdd:dd:ddZ",

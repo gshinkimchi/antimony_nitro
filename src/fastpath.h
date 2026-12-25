@@ -1,8 +1,8 @@
 /**
  * \file    fastpath.h
- * \brief   The Rust implementation of 'Antimony string in, SBML string out'.
+ * \brief   The Rust implementation of 'Antimony in, SBML out' and of the reverse.
  *
- * Most callers load a model only to get its SBML, for which the crate in
+ * Most callers load a model only to translate it, for which the crate in
  * 'fast/' needs neither the Modules nor libSBML.  It declines anything that it
  * is not sure to treat exactly as the C++ code does;  that code then handles
  * the model as if this class did not exist.
@@ -26,10 +26,13 @@ public:
   //These return the new file handle, or 0 if the C++ code must load it.
   long LoadString(const char* model);
   long LoadFile(const char* filename);
+  long LoadSBMLString(const char* model);
+  long LoadSBMLFile(const char* filename);
 
   //These return NULL if only the C++ code can answer.
   const char* GetMainModuleName();
   char* GetSBML(const char* moduleName); //To be freed with 'free'
+  char* GetAntimony(const char* moduleName); //To be freed with 'free'
 
   void BuildModules();
   //Returns true if this file handle belonged to a model without Modules (which it now has).
@@ -38,11 +41,21 @@ public:
 
 private:
   struct antimony_fast_model* m_model;
-  long m_current; //The file handle of the model in 'm_model', or 0.
-  std::map<long, std::string> m_texts; //Models that were replaced before anything needed their Modules.
+  struct Source
+  {
+    bool sbml; //Otherwise it is Antimony.
+    std::string text;
+  };
 
+  long m_current; //The file handle of the model in 'm_model', or 0.
+  bool m_sbml; //Whether that was loaded from SBML.
+  std::map<long, Source> m_sources; //Models that were replaced before anything needed their Modules.
+
+  long Load(const char* model, size_t length, bool sbml);
+  bool Has(const char* moduleName) const;
+  Source Current() const;
   void Retire();
-  void Build(long handle, const std::string& text);
+  void Build(long handle, const Source& source);
 
   FastPath(const FastPath&);
   FastPath& operator=(const FastPath&);

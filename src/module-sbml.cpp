@@ -1353,7 +1353,9 @@ void Module::LoadSBML(Model* sbml)
         Variable* spec_charge = AddOrFindVariable(&chargeid);
         spec_charge->SetType(varSpeciesCharge);
         formula.Clear();
-        formula.AddNum(fsp->getChargeAsDouble());
+        // libSBML fills in only one of the two: the integer before version 3
+        // of the package, and the double from then on.
+        formula.AddNum(fsp->getCharge() != 0 ? fsp->getCharge() : fsp->getChargeAsDouble());
         spec_charge->SetFormula(&formula);
       }
       if (fsp->isSetChemicalFormula()) {
