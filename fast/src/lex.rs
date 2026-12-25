@@ -227,14 +227,10 @@ impl Model {
     /// Reads the next token into `tk`.
     pub fn next(&mut self) -> R<()> {
         self.ntok += 1;
-        while let Some(part) = self.ahead.parts.last() {
+        while self.ahead.feed.is_some() {
+            let part = &self.ahead.part;
             let Some(t) = part.tokens.get(self.ahead.at) else {
-                let part = self.ahead.parts.pop();
-                // For the buffer.
-                if let (Some(p), Some(w)) = (part, self.pool.get_mut(self.ahead.parts.len())) {
-                    w.ahead.tokens = p.tokens;
-                }
-                self.ahead.at = 0;
+                self.next_part();
                 continue;
             };
             self.ahead.at += 1;
@@ -453,11 +449,13 @@ impl Model {
 
     /// The token after `tk`, which stays the current one.
     pub fn peek(&mut self) -> R<Tok> {
-        // A line never ends in between, so the part stays the same.
+        // A line never ends in between, so the part of the feed stays the same.
         let (pos, at, tk, n) = (self.pos, self.ahead.at, self.tk, self.ntok);
+        let fed = self.ahead.feed.is_some();
         self.next()?;
         let t = self.tk;
-        self.pos = pos;
+        // The feed ends early at something that is no token.
+        self.pos = if fed && self.ahead.feed.is_none() { self.ahead.end } else { pos };
         self.ahead.at = at;
         self.tk = tk;
         self.ntok = n;

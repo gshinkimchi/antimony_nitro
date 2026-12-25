@@ -15,6 +15,9 @@ macro_rules! bail {
     };
 }
 
+use crate::split::Feed;
+use std::sync::Arc;
+
 pub const NONE: u32 = u32::MAX;
 pub const EXTRA: u32 = 1 << 31;
 
@@ -343,6 +346,7 @@ impl Text {
 }
 
 /// Tokens of a part of the text.
+#[derive(Default)]
 pub struct Lexed {
     pub tokens: Vec<Tok>,
     /// The symbols that its tokens name.
@@ -351,14 +355,17 @@ pub struct Lexed {
     pub extra: u32,
 }
 
-/// Tokens that were read ahead. The next is number `at` of the last part. What
-/// follows the parts is at `Model::pos`.
+/// Tokens that other cores have found.
 #[derive(Default)]
 pub struct Ahead {
-    pub parts: Vec<Lexed>,
+    pub feed: Option<Arc<Feed>>,
+    /// The part of the feed that comes after `part`.
+    pub then: Option<usize>,
+    pub part: Lexed,
+    /// The number of the next token in `part`.
     pub at: usize,
-    /// What a worker has read.
-    pub tokens: Vec<Tok>,
+    /// Where `part` ends in the text.
+    pub end: usize,
 }
 
 #[derive(Default)]
@@ -449,8 +456,7 @@ impl Model {
         self.ntok = 0;
         self.depth = 0;
         self.clear_symbols();
-        self.ahead.parts.clear();
-        self.ahead.at = 0;
+        self.ahead = Ahead::default();
         self.nodes.clear();
         self.fvars.clear();
         self.unit_syms.clear();

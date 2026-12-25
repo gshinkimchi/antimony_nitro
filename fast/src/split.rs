@@ -1,7 +1,7 @@
 //! Uses several cores for large models, with the same result as with one.
 //!
 //! `each` runs numbered parts of the work; the writers and the notes use it.
-//! `read_ahead` finds the tokens of Antimony before they are parsed.
+//! `parse_split` finds the tokens of Antimony while the first are parsed.
 //! `read_split` reads the long lists of an SBML file. A list is cut where one of
 //! its items begins. Each part is read by a worker, a `Model` that starts with
 //! what is known before the list, and `join` adds what the workers found in the
@@ -13,8 +13,8 @@ use crate::lex::*;
 use crate::model::*;
 use crate::sbml::*;
 use std::ops::Range;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// Less than this is not worth a thread. Tests set it lower.
 pub static PART: AtomicUsize = AtomicUsize::new(48 << 10);
@@ -65,6 +65,34 @@ pub fn each<T: Send>(size: usize, n: usize, work: impl Fn(usize) -> T + Sync) ->
     });
     done.sort_unstable_by_key(|d| d.0);
     done.into_iter().map(|d| d.1).collect()
+}
+
+/// Parts of a text in which other cores find the tokens.
+pub struct Feed {
+    starts: Vec<usize>,
+    next: AtomicUsize,
+    done: Vec<AtomicBool>,
+    workers: Vec<Mutex<Model>>,
+}
+
+impl Feed {
+    /// Does the next part. False if there is none left.
+    fn work(&self) -> bool {
+        let i = self.next.fetch_add(1, Ordering::Relaxed);
+        if i >= self.starts.len() {
+            return false;
+        }
+        // Also after a panic: the lock is then poisoned, which ends `next_part`.
+        struct Done<'a>(&'a AtomicBool);
+        impl Drop for Done<'_> {
+            fn drop(&mut self) {
+                self.0.store(true, Ordering::Release);
+            }
+        }
+        let _done = Done(&self.done[i]);
+        self.workers[i].lock().unwrap().read_tokens(&self.starts[i + 1..]);
+        true
+    }
 }
 
 /// Runs `work` with `n` other models, each on its own core, and gives them
@@ -132,59 +160,104 @@ impl Model {
         joined.map(|_| good > 0)
     }
 
-    /// Reads the tokens of a long file, for `next`.
-    pub fn read_ahead(&mut self) {
+    /// `parse`, with other cores that find the tokens for it.
+    pub fn parse_split(&mut self) -> R<()> {
         let count = (self.n / part() * 2).min(24);
         if count < 4 || cores() < 2 {
-            return;
+            return self.parse();
         }
         let mut starts = vec![0];
-        for i in 1..count {
-            let p = line_after(&self.src[..self.n], self.n / count * i);
+        let size = self.n / count;
+        // The first parts are short, as the parser waits for them.
+        for at in [size / 8, size / 4, size / 2].into_iter().chain((1..count).map(|i| size * i)) {
+            let p = line_after(&self.src[..self.n], at);
             if p > starts[starts.len() - 1] && p < self.n {
                 starts.push(p);
             }
         }
-        let pool = std::mem::take(&mut self.pool);
-        let main = &*self;
-        let (mut pool, good) = workers(pool, self.n, starts.len(), |i, w| {
-            // SAFETY: `workers` takes it away again.
-            w.src = unsafe { main.src.share() };
-            w.n = main.n;
-            w.pos = starts[i];
-            w.extra.clear();
-            w.clear_symbols();
-            let mut tokens = std::mem::take(&mut w.ahead.tokens);
-            tokens.clear();
-            let mut ends = &starts[i + 1..];
-            // Whatever stops it, the tokens up to `pos` are right.
-            while w.next().is_ok() && w.tk.k != T_EOF {
-                tokens.push(w.tk);
-                if w.tk.k == b'\n' {
-                    while ends.first().is_some_and(|e| *e < w.pos) {
-                        ends = &ends[1..];
-                    }
-                    if ends.first() == Some(&w.pos) {
-                        break;
-                    }
+        let mut pool = std::mem::take(&mut self.pool);
+        if pool.len() < starts.len() {
+            pool.resize_with(starts.len(), Model::default);
+        }
+        for (w, start) in pool.iter_mut().zip(&starts) {
+            // SAFETY: it is taken away again below, and by `reset` after a panic.
+            w.src = unsafe { self.src.share() };
+            w.n = self.n;
+            w.pos = *start;
+        }
+        let feed = Arc::new(Feed {
+            done: starts.iter().map(|_| AtomicBool::new(false)).collect(),
+            starts,
+            next: AtomicUsize::new(0),
+            workers: pool.into_iter().map(Mutex::new).collect(),
+        });
+        self.ahead = Ahead { feed: Some(feed.clone()), then: Some(0), ..Ahead::default() };
+        let parsed = std::thread::scope(|s| {
+            for _ in 1..team(self.n) {
+                // If there is no thread to be had, this one does the work.
+                let _ = std::thread::Builder::new().spawn_scoped(s, || while feed.work() {});
+            }
+            let parsed = self.parse();
+            feed.next.store(usize::MAX / 2, Ordering::Relaxed);
+            parsed
+        });
+        self.ahead = Ahead::default();
+        for w in Arc::into_inner(feed).into_iter().flat_map(|f| f.workers) {
+            let mut w = w.into_inner().unwrap();
+            w.src = Text::default();
+            self.pool.push(w);
+        }
+        parsed
+    }
+
+    /// Goes on to the next part of the feed, or to the text after it.
+    pub fn next_part(&mut self) {
+        let Some(feed) = self.ahead.feed.clone() else { return };
+        let Some(i) = self.ahead.then else {
+            self.pos = self.ahead.end;
+            self.ahead.feed = None;
+            return;
+        };
+        while !feed.done[i].load(Ordering::Acquire) {
+            if !feed.work() {
+                std::thread::yield_now();
+            }
+        }
+        let mut w = feed.workers[i].lock().unwrap();
+        let extra = self.extra.len() as u32;
+        self.extra.extend_from_slice(&w.extra);
+        self.ahead.part.syms.clear();
+        for s in &w.syms {
+            let known = self.intern_known(*s);
+            self.ahead.part.syms.push(known);
+        }
+        self.ahead.part.extra = extra;
+        std::mem::swap(&mut self.ahead.part.tokens, &mut w.ahead.part.tokens);
+        self.ahead.at = 0;
+        self.ahead.end = w.pos;
+        // A part that began inside of a text is skipped by the one before it.
+        self.ahead.then = feed.starts.binary_search(&w.pos).ok().filter(|k| *k > i);
+    }
+
+    /// Finds the tokens from `pos` on until one of the other parts begins.
+    fn read_tokens(&mut self, mut ends: &[usize]) {
+        self.extra.clear();
+        self.clear_symbols();
+        let mut tokens = std::mem::take(&mut self.ahead.part.tokens);
+        tokens.clear();
+        // Whatever stops it, the tokens up to `pos` are right.
+        while self.next().is_ok() && self.tk.k != T_EOF {
+            tokens.push(self.tk);
+            if self.tk.k == b'\n' {
+                while ends.first().is_some_and(|e| *e < self.pos) {
+                    ends = &ends[1..];
+                }
+                if ends.first() == Some(&self.pos) {
+                    break;
                 }
             }
-            w.ahead.tokens = tokens;
-            true
-        });
-        // A part that began inside of a text is skipped by the one before it.
-        let mut next = Some(0);
-        while let Some(i) = next.filter(|i| good[*i]) {
-            let w = &mut pool[i];
-            let extra = self.extra.len() as u32;
-            self.extra.extend_from_slice(&w.extra);
-            let syms = w.syms.iter().map(|s| self.intern_known(*s)).collect();
-            self.ahead.parts.push(Lexed { tokens: std::mem::take(&mut w.ahead.tokens), syms, extra });
-            self.pos = w.pos;
-            next = starts.binary_search(&w.pos).ok().filter(|k| *k > i);
         }
-        self.ahead.parts.reverse();
-        self.pool = pool;
+        self.ahead.part.tokens = tokens;
     }
 
     /// Where the parts of the list begin.
