@@ -2143,6 +2143,14 @@ When a species has a non-unit stoichiometry, there are two or more lines that go
 
 The 'arc1' isn't required, as an id like "J0.S1.species_end" is assumed to be 'the first arc from J0 to S1'.
 
+The line of an arc can be colored with 'lineColor', and its arrowhead with 'arrowhead.color' for the inside and 'arrowhead.lineColor' for the outline.  To set the arrowheads of all reactions at once, use 'reaction.arrowheadColor' and 'reaction.arrowheadLineColor':
+
+```
+ reaction.arrowheadColor = blue
+ J0.S1.arc2.arrowhead.color = red
+ J0.S1.arc2.arrowhead.lineColor = black
+```
+
 Here is a fully-defined Antimony layout that illustrates all of the above.  It was generated with the input:
 
 ```

@@ -28,6 +28,7 @@ LayoutWrapper::LayoutWrapper(Variable* parent, layout_type type, string name, co
     , m_speciesIndex(-1)
     , m_segmentIndex(-1)
     , m_arctype(at_none)
+    , m_arrowhead(false)
     , m_aliasNum(0)
     , m_aliasReactionConnections()
 {
@@ -52,6 +53,7 @@ LayoutWrapper::LayoutWrapper(Variable* parent, layout_type type)
     , m_speciesIndex(-1)
     , m_segmentIndex(-1)
     , m_arctype(at_none)
+    , m_arrowhead(false)
     , m_aliasNum(0)
     , m_aliasReactionConnections()
 {
@@ -76,6 +78,7 @@ LayoutWrapper::LayoutWrapper(layout_type type, const string& group)
     , m_speciesIndex(-1)
     , m_segmentIndex(-1)
     , m_arctype(at_none)
+    , m_arrowhead(false)
 {
     m_displayname = "";
     m_formulatype = formulaINITIAL;
@@ -111,6 +114,10 @@ bool LayoutWrapper::IsPointer() const
 //
 bool LayoutWrapper::SetFormula(Formula* formula, bool isObjective)
 {
+    if (m_layout_type == lt_reactionArc && m_arrowhead) {
+        g_registry.SetError("Unable to set the value of '" + GetNameDelimitedBy(".") + "':  only its 'color' (or 'fillColor') and 'lineColor' (or 'strokeColor') can be set.");
+        return true;
+    }
     if (Variable::SetFormula(formula, isObjective)) {
         string formstring = formula->ToSBMLString();
         ColorDefinition cd;
@@ -287,7 +294,12 @@ string LayoutWrapper::GetNameDelimitedBy(string cc) const
             if (m_segmentIndex > 0) {
                 ret << cc << "seg" << m_segmentIndex + 1;
             }
-            ret << cc << ArcTypeToString(m_arctype);
+            if (m_arrowhead) {
+                ret << cc << "arrowhead";
+            }
+            else if (m_arctype != at_none) {
+                ret << cc << ArcTypeToString(m_arctype);
+            }
         }
         else {
             ret << m_parent->GetNameDelimitedBy(cc) << cc << LayoutTypeToString(m_layout_type);
@@ -432,6 +444,26 @@ bool LayoutWrapper::TransferLayoutInformationTo(SBMLDocument* sbml)
     if (m_parent->GetType() == varLayoutWrapper && lw->m_layout_type == lt_reactionArc) {
       sid = lw->m_parent->GetNameDelimitedBy("_");
       int speciesIndex = LIBSBMLNETWORK_CPP_NAMESPACE::getSpeciesReferenceIndexAssociatedWithSpecies(sbml, lw->m_speciesId, sid, lw->m_aliasNum, lw->m_speciesIndex);
+      if (lw->m_arrowhead) {
+        delete astn;
+        int ret = -1;
+        if (speciesIndex == -1) {
+          error = "Unable to set the arrowhead color of '" + lw->GetNameDelimitedBy(".") + "': there is no such arc.";
+        }
+        else if (m_layout_type == lt_color) {
+          ret = LIBSBMLNETWORK_CPP_NAMESPACE::setSpeciesReferenceLineEndingFillColor(sbml, sid, lw->m_aliasNum, speciesIndex, formstring);
+        }
+        else if (m_layout_type == lt_linecolor) {
+          ret = LIBSBMLNETWORK_CPP_NAMESPACE::setSpeciesReferenceLineEndingStrokeColor(sbml, sid, lw->m_aliasNum, speciesIndex, formstring);
+        }
+        else {
+          error = "Cannot set the " + LayoutTypeToString(m_layout_type) + " of an arrowhead.  The only options are its 'color' and 'lineColor'.";
+        }
+        if (ret == -1) {
+          g_registry.AddWarning(error);
+        }
+        return ret == -1;
+      }
       switch (m_layout_type) {
       case lt_linecolor:
       {
@@ -667,6 +699,22 @@ bool LayoutWrapper::TransferLayoutInformationTo(SBMLDocument* sbml, const string
     string formstring = m_valFormula.ToSBMLString();
     ASTNode* astn = parseStringToASTNode(formstring);
     string error = "Unable to set " + group + "." + LayoutTypeToString(m_layout_type) + " to " + formstring + ".";
+    if (m_arrowhead) {
+        delete astn;
+        assert(group == "reaction" && (m_layout_type == lt_color || m_layout_type == lt_linecolor));
+        const Model* model = sbml->getModel();
+        for (unsigned int r = 0; r < model->getNumReactions(); r++) {
+            //Reactions where no arc has an arrowhead report a failure, which is fine here.
+            const string& rxnid = model->getReaction(r)->getId();
+            if (m_layout_type == lt_color) {
+                LIBSBMLNETWORK_CPP_NAMESPACE::setReactionLineEndingFillColor(sbml, rxnid, 0, formstring);
+            }
+            else {
+                LIBSBMLNETWORK_CPP_NAMESPACE::setReactionLineEndingStrokeColor(sbml, rxnid, 0, formstring);
+            }
+        }
+        return false;
+    }
     if (IsPair(m_layout_type)) {
         //The content should already be checked.
         assert(astn->getNumChildren() == 2);
@@ -1106,6 +1154,14 @@ bool LayoutWrapper::setAliasNum(int aliasNum)
     return false;
 }
 
+void LayoutWrapper::setArrowhead()
+{
+    m_arrowhead = true;
+    if (!m_parent) {
+        m_name.back() = m_layout_type == lt_color ? "arrowheadColor" : "arrowheadLineColor";
+    }
+}
+
 bool LayoutWrapper::setAliasReactionConnections(std::vector<std::string> rxnids)
 {
     m_aliasReactionConnections = rxnids;
@@ -1124,6 +1180,10 @@ Variable* LayoutWrapper::GetSubVariable(const std::string* name)
         return AddOrGetLayoutWrapper(ltype, aliasNum, m_aliasReactionConnections);
     }
     if (m_layout_type == lt_reactionArc) {
+        if (CaselessStrCmp(true, *name, "arrowhead")) {
+            setArrowhead();
+            return this;
+        }
         if (setArcType(name)) {
             // It wasn't 'species_end', 'rxn_end', 'b1', or 'b2', so try 'arc#':
             if (setArcNumber(name)) {

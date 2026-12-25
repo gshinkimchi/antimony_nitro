@@ -233,3 +233,29 @@ TEST(AntimonyUncert, test_distribution)
 {
   compareFileTranslation("distribution");
 }
+
+//Issue 190
+TEST(AntimonyUncert, test_externalParameter_without_value)
+{
+  for (string element : {"uncertParameter", "uncertSpan"}) {
+    string sbml =
+      "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+      "<sbml xmlns=\"http://www.sbml.org/sbml/level3/version2/core\" xmlns:distrib=\"http://www.sbml.org/sbml/level3/version1/distrib/version1\" level=\"3\" version=\"2\" distrib:required=\"true\">"
+      "<model id=\"repro\"><listOfParameters><parameter id=\"p\" value=\"1\" units=\"dimensionless\" constant=\"true\">"
+      "<distrib:listOfUncertainties><distrib:uncertainty distrib:name=\"domain\">"
+      "<distrib:uncertSpan distrib:type=\"range\" distrib:valueLower=\"0\" distrib:valueUpper=\"1\"/>"
+      "<distrib:" + element + " distrib:type=\"externalParameter\" distrib:definitionURL=\"http://www.w3.org/2001/XMLSchema#boolean\"/>"
+      "</distrib:uncertainty></distrib:listOfUncertainties></parameter></listOfParameters></model></sbml>";
+    ASSERT_NE(loadSBMLString(sbml.c_str()), -1) << getLastError();
+    string antimony = getAntimonyString(NULL);
+    EXPECT_NE(antimony.find("p.range = {0, 1}\n"), string::npos) << antimony;
+    EXPECT_NE(antimony.find("p.externalParameter is \"http://www.w3.org/2001/XMLSchema#boolean\"\n"), string::npos) << antimony;
+    EXPECT_EQ(antimony.find("p.externalParameter ="), string::npos) << antimony;
+    clearPreviousLoads();
+    ASSERT_NE(loadAntimonyString(antimony.c_str()), -1) << getLastError();
+    string roundtrip = getSBMLString(NULL);
+    EXPECT_NE(roundtrip.find("distrib:type=\"externalParameter\" distrib:definitionURL=\"http://www.w3.org/2001/XMLSchema#boolean\"/>"), string::npos) << roundtrip;
+    freeAll();
+    clearPreviousLoads();
+  }
+}

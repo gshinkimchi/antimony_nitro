@@ -2642,7 +2642,7 @@ void Module::CreateSBMLModel(bool comp, bool layout)
                 sr->setConstant(true);
                 sr->setStoichiometry(nthstoich);
             }
-            else if (usedNamedStoichIds.insert(namedstoich).second) {
+            else if (usedNamedStoichIds.insert(namedstoich->GetSameVariable()).second) {
                 //First time this stoichiometry variable's name is being used
                 //as an SBML id in this document: keep it as-is.
                 sr->setIdAttribute(namedstoich->GetNameDelimitedBy(cc));

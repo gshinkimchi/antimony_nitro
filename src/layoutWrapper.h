@@ -15,6 +15,7 @@ protected:
   int m_speciesIndex;
   int m_segmentIndex;
   arc_type m_arctype;
+  bool m_arrowhead; //Whether this is about the arrowhead(s) of the arc or group, instead of its line(s).
   int m_aliasNum;
   std::vector<std::string> m_aliasReactionConnections;
 public:
@@ -46,6 +47,7 @@ public:
   virtual bool setSegmentNumber(const std::string* type);
   virtual bool setArcType(arc_type type);
   virtual bool setAliasNum(int aliasNum);
+  virtual void setArrowhead();
   virtual bool setAliasReactionConnections(std::vector<std::string> rxnids);
   virtual Variable* GetSubVariable(const std::string* name);
 };

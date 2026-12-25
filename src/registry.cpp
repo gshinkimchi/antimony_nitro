@@ -18,6 +18,7 @@
 
 extern int antimony_yylloc_first_line;
 extern int antimony_yylloc_last_line;
+extern int antimony_yyparen_depth;
 extern std::vector<int> antimony_yylloc_last_lines;
 #define CONFIGFILE ".antimony";
 
@@ -166,6 +167,7 @@ int Registry::OpenString(string model)
   antimony_yylloc_last_lines.push_back(antimony_yylloc_last_line);
   antimony_yylloc_last_line = 1;
   antimony_yylloc_first_line = 1;
+  antimony_yyparen_depth = 0;
   input = inputstring;
   return 1;
 }
@@ -234,6 +236,7 @@ int Registry::OpenFile(const string& filename, bool antOnly)
   antimony_yylloc_last_lines.push_back(antimony_yylloc_last_line);
   antimony_yylloc_last_line = 1;
   antimony_yylloc_first_line = 1;
+  antimony_yyparen_depth = 0;
   return 1;
 }
 

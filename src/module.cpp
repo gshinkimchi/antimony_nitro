@@ -1334,6 +1334,25 @@ bool Module::Finalize()
       }
     }
   }
+  //Phase 2.25:  Check that nothing that was declared constant has a rule that makes it vary.
+  if (m_variablename.empty()) {
+    for (size_t v=0; v<m_variables.size(); v++) {
+      const Variable* var = m_variables[v];
+      formula_type ftype = var->GetFormulaType();
+      if (var->IsPointer() || (ftype != formulaASSIGNMENT && ftype != formulaRATE)) continue;
+      switch (var->GetType()) {
+      case varFormulaUndef:
+      case varCompartment:
+        //Without a 'const', these are never constant if they have a rule.  (For a species, 'const' means something else.)
+        if (var->GetIsConst()) {
+          g_registry.AddWarning("In module '" + m_modulename + "', '" + var->GetNameDelimitedBy(".") + "' is declared to be 'const', but it has " + (ftype == formulaRATE ? "a rate rule" : "an assignment rule") + ", so it is not constant.  The 'const' was ignored.");
+        }
+        break;
+      default:
+        break;
+      }
+    }
+  }
   //Phase 2.5:  Check that conversion factors reference constant variables.
   for (size_t var=0; var<m_variables.size(); var++) {
     if (m_variables[var]->GetType() == varSpeciesConversionFactor) {
@@ -1602,6 +1621,10 @@ bool Module::Finalize()
   //Phase 7:  Check SBML compatibility, and create sbml model object.
   //LS DEBUG:  The need for two SBMLDocuments is a hack; fix when libSBML is updated.
   if (m_variablename.empty()) {
+    string shared = DescribeSharedStoichiometry();
+    if (!shared.empty()) {
+      g_registry.AddWarning(shared);
+    }
     //Only test SBML on top-level modules.
     // Without submodels or ports, the hierarchical document says nothing the
     // plain one doesn't, but costs an extra flattening and validation (which
@@ -1625,13 +1648,37 @@ bool Module::Finalize()
       return true;
     }
     if (trueerrors != "") {
-      g_registry.SetError(SizeTToString(numErrors) + " SBML error(s) when creating module '" + m_modulename + "'.  libAntimony tries to catch these errors before libSBML complains, but sometimes cannot.  Error message(s) from libSBML:\n\n" + trueerrors);
+      g_registry.SetError(shared + (shared.empty() ? "" : "\n\n") + SizeTToString(numErrors) + " SBML error(s) when creating module '" + m_modulename + "'.  libAntimony tries to catch these errors before libSBML complains, but sometimes cannot.  Error message(s) from libSBML:\n\n" + trueerrors);
       delete testdoc;
       return true;
     }
     delete testdoc;
   }
   return false;
+}
+
+// Describes the first stoichiometry in a submodel that was replaced with one from a different reaction, if any.
+string Module::DescribeSharedStoichiometry() const
+{
+  //Without submodels, sharing a stoichiometry is fine.
+  if (GetNumVariablesOfType(subModules, true) == 0) return "";
+  map<const Variable*, const Variable*> firstUse;
+  size_t numrxns = GetNumVariablesOfType(allReactions, false);
+  for (size_t r = 0; r < numrxns; r++) {
+    const Variable* rxn = GetNthVariableOfType(allReactions, r, false);
+    const ReactantList* sides[] = {rxn->GetReaction()->GetLeft(), rxn->GetReaction()->GetRight()};
+    for (size_t side = 0; side < 2; side++) {
+      for (size_t n = 0; n < sides[side]->Size(); n++) {
+        const Variable* stoich = sides[side]->GetNthStoichiometryVar(n);
+        if (stoich == NULL) continue;
+        const Variable* other = firstUse.insert(make_pair(stoich->GetSameVariable(), rxn)).first->second;
+        if (other != rxn) {
+          return "The stoichiometry '" + stoich->GetSameVariable()->GetNameDelimitedBy(".") + "' is used by both of the reactions '" + other->GetNameDelimitedBy(".") + "' and '" + rxn->GetNameDelimitedBy(".") + "'.  In Antimony, this means that they have the same value.  In hierarchical SBML, replacing a stoichiometry from another reaction also removes its species from that reaction, which Antimony does not support.";
+        }
+      }
+    }
+  }
+  return "";
 }
 
 void Module::DiscardSBML()
@@ -3767,6 +3814,16 @@ bool Module::SetLayout(const std::string* argument, const std::vector<double>* v
 LayoutWrapper* CreateAndCheckLayoutWrapper(const std::string* type, Formula* formula, const string& group)
 {
     layout_type ltype = LayoutStringToType(*type);
+    //'reaction.arrowheadColor' and 'reaction.arrowheadLineColor'
+    const size_t prefix = string("arrowhead").size();
+    bool arrowhead = group == "reaction" && CaselessStrCmp(true, type->substr(0, prefix), "arrowhead");
+    if (arrowhead) {
+        ltype = LayoutStringToType(type->substr(prefix));
+        if (ltype != lt_color && ltype != lt_linecolor) {
+            g_registry.SetError("Unable to set reaction." + *type + ": the only options for arrowheads are 'arrowheadColor' and 'arrowheadLineColor'.");
+            return NULL;
+        }
+    }
     switch (ltype) {
     case lt_x:
     case lt_y:
@@ -3793,6 +3850,9 @@ LayoutWrapper* CreateAndCheckLayoutWrapper(const std::string* type, Formula* for
         break;
     }
     LayoutWrapper* lw = new LayoutWrapper(ltype, group);
+    if (arrowhead) {
+        lw->setArrowhead();
+    }
     if (lw->SetFormula(formula)) {
         delete lw;
         return NULL;

@@ -777,6 +777,9 @@ layout_type LayoutStringToType(const string& ltype)
     if (CaselessStrCmp(true, ltype, "linecolor")) {
         return lt_linecolor;
     }
+    if (CaselessStrCmp(true, ltype, "strokecolor")) {
+        return lt_linecolor;
+    }
     if (CaselessStrCmp(true, ltype, "shape")) {
         return lt_shape;
     }

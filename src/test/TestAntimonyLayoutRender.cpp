@@ -910,3 +910,48 @@ TEST(AntimonyLayoutRender, test_export_explicit_aliased_nodes)
     delete doc;
     delete doc2;
 }
+
+//Issue 121
+TEST(AntimonyLayoutRender, test_arrowhead_colors)
+{
+    string model =
+        "J0: S1 -> 2 S2; 1\n"
+        "J1: S2 -> S3; 1\n"
+        "reaction.arrowheadColor = blue\n"
+        "J0.S2.arc2.arrowhead.fillColor = red\n"
+        "J0.S2.arc2.arrowhead.strokeColor = green\n"
+        "J0.S2.lineColor = orange\n"
+        "S1.strokeColor = purple\n";
+
+    //Once as written, and once from the Antimony that is written out for it.
+    for (int rep = 0; rep < 2; rep++) {
+        ASSERT_NE(loadAntimonyString(model.c_str()), -1) << getLastError();
+        string rt = getAntimonyString(NULL);
+        clearPreviousLoads();
+        libsbml::SBMLDocument* doc = translateAntimony(model);
+        int first = LIBSBMLNETWORK_CPP_NAMESPACE::getSpeciesReferenceIndexAssociatedWithSpecies(doc, "S2", "J0", 0, 0);
+        int second = LIBSBMLNETWORK_CPP_NAMESPACE::getSpeciesReferenceIndexAssociatedWithSpecies(doc, "S2", "J0", 0, 1);
+        int other = LIBSBMLNETWORK_CPP_NAMESPACE::getSpeciesReferenceIndexAssociatedWithSpecies(doc, "S3", "J1", 0, 0);
+        EXPECT_EQ(LIBSBMLNETWORK_CPP_NAMESPACE::getSpeciesReferenceLineEndingFillColor(doc, "J0", 0, first), "blue");
+        EXPECT_EQ(LIBSBMLNETWORK_CPP_NAMESPACE::getSpeciesReferenceLineEndingFillColor(doc, "J0", 0, second), "red");
+        EXPECT_EQ(LIBSBMLNETWORK_CPP_NAMESPACE::getSpeciesReferenceLineEndingStrokeColor(doc, "J0", 0, second), "green");
+        EXPECT_NE(LIBSBMLNETWORK_CPP_NAMESPACE::getSpeciesReferenceLineEndingStrokeColor(doc, "J0", 0, first), "green");
+        EXPECT_EQ(LIBSBMLNETWORK_CPP_NAMESPACE::getSpeciesReferenceLineEndingFillColor(doc, "J1", 0, other), "blue");
+        EXPECT_EQ(LIBSBMLNETWORK_CPP_NAMESPACE::getStrokeColor(doc, "S1"), "purple");
+        delete doc;
+        model = rt;
+    }
+}
+
+//Issue 191
+TEST(AntimonyLayoutRender, test_autolayout_is_reproducible)
+{
+    const char* model = "S1->S2;; S2->S3;; S3->S1;; S3->S4+S5;; model.layout = on";
+    ASSERT_NE(loadAntimonyString(model), -1) << getLastError();
+    string first = getSBMLString(NULL);
+    clearPreviousLoads();
+    ASSERT_NE(loadAntimonyString(model), -1) << getLastError();
+    EXPECT_EQ(first, string(getSBMLString(NULL)));
+    clearPreviousLoads();
+    freeAll();
+}

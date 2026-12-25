@@ -2954,7 +2954,11 @@ void Variable::ReadAnnotationFrom(const SBase * sbmlobj)
       case unInterquartileRange:
       case unRange:
       case unExternalParameter:
-        uspan = static_cast<const UncertSpan*>(up);
+        //An external parameter doesn't need to have a value, and only has a range of them if it's an UncertSpan.
+        uspan = dynamic_cast<const UncertSpan*>(up);
+        if (uspan == NULL || !(uspan->isSetValueLower() || uspan->isSetVarLower() || uspan->isSetValueUpper() || uspan->isSetVarUpper())) {
+          break;
+        }
         uwrapper->m_valFormula.AddMathThing('{');
         if (uspan->isSetValueLower()) {
           uwrapper->m_valFormula.AddNum(uspan->getValueLower());

@@ -484,3 +484,57 @@ TEST(AntimonyErrors, conversionFactor_must_be_const_model)
   testError("var k; model.conversionFactor = k;", "Error in model string, line 1:  Unable to set the model's conversion factor to 'k', because conversion factors must be constant.");
 }
 
+static string warningsFrom(const string& model)
+{
+  EXPECT_NE(loadAntimonyString(model.c_str()), -1) << getLastError();
+  char* warnings = getWarnings();
+  string ret = warnings == NULL ? "" : warnings;
+  freeAll();
+  clearPreviousLoads();
+  return ret;
+}
+
+//Issue 189
+TEST(AntimonyErrors, const_with_rule_warns)
+{
+  EXPECT_EQ(warningsFrom("const x; x = 3; x' = 1"), "In module '__main', 'x' is declared to be 'const', but it has a rate rule, so it is not constant.  The 'const' was ignored.");
+  EXPECT_EQ(warningsFrom("x := 3 + y; y = 1; const x"), "In module '__main', 'x' is declared to be 'const', but it has an assignment rule, so it is not constant.  The 'const' was ignored.");
+  EXPECT_EQ(warningsFrom("var x; x = 3; x' = 1"), "");
+  EXPECT_EQ(warningsFrom("x = 3; x' = 1; const y; y = 2"), "");
+  //For a species, 'const' means 'boundary', and a boundary species may change.
+  EXPECT_EQ(warningsFrom("const species S; S = 3; S' = 1"), "");
+}
+
+//Issue 188
+TEST(AntimonyErrors, unclosed_parenthesis_reports_its_own_line)
+{
+  testError("a = 1\ny = (a + 3\nz = (4)\n", "Error in model string, line 2:  syntax error, unexpected '\\n', expecting ')' or ','");
+}
+
+TEST(AntimonyErrors, line_numbers_after_multiline_constructs)
+{
+  testError("y = max(1,\n 2)\n z = = 3", "Error in model string, line 3:  syntax error, unexpected number, expecting '='");
+  testError("/* one\n two */\n z = = 3", "Error in model string, line 3:  syntax error, unexpected number, expecting '='");
+  testError("y = 1 + \\\n\n 2\n z = = 3", "Error in model string, line 4:  syntax error, unexpected number, expecting '='");
+}
+
+//Issue 63
+TEST(AntimonyErrors, stoichiometry_replaced_from_another_reaction)
+{
+  string model = "model foo()\n species x; x = 1\n J0: x_stoich x -> ; 1\n x_stoich = 1\nend\n"
+                 "model bar()\n A: foo()\n species z; z = 1\n J2: -> z_stoich z; 1\n z_stoich = 2\n A.x_stoich is z_stoich\nend\n";
+  ASSERT_NE(loadAntimonyString(model.c_str()), -1) << getLastError();
+  EXPECT_EQ(string(getWarnings()).find("The stoichiometry 'z_stoich' is used by both of the reactions 'A.J0' and 'J2'."), 0u) << getWarnings();
+  //The id used to be written twice, so the SBML could not be read again.
+  string sbml = getSBMLString(NULL);
+  clearPreviousLoads();
+  EXPECT_NE(loadSBMLString(sbml.c_str()), -1) << getLastError();
+  clearPreviousLoads();
+
+  //libSBML can't flatten this one:  explain why.
+  string filename = TestDataDirectory + "from-libsbml/test61.xml";
+  EXPECT_EQ(loadSBMLFile(filename.c_str()), -1);
+  EXPECT_EQ(string(getLastError()).find("The stoichiometry 'S1_stoich' is used by both of the reactions"), 0u) << getLastError();
+  freeAll();
+  clearPreviousLoads();
+}

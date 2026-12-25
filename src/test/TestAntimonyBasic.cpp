@@ -579,3 +579,26 @@ TEST(AntimonyBasic, test_trim_preserves_utf8_multibyte_chars)
   setlocale(LC_ALL, savedLocale.c_str());
 }
 
+//Issue 188
+TEST(AntimonyBasic, test_multiline_parentheses)
+{
+  const char* oneline = "y := piecewise(1, x < 2, 2, x <= 4, 3); x = (1 == 1) + max(1, 2); r5: s1 -> s2; k*(s1 + s2); s3 -( r5; ; k = 1\n";
+  const char* multiline =
+    "y := piecewise(   // a comment with a ) in it\n"
+    "  1, x < 2,\r\n"
+    "  2, x <= 4,      # another )\n"
+    "  3 /* and ( one\n"
+    "    more */\n"
+    ")\n"
+    "x = (1 == 1) + max(\n\n1, 2)\n"
+    "r5: s1 -> s2; k*(s1\n + s2)\n"
+    "s3 -( r5; ;\n"
+    "k = 1\n";
+  ASSERT_NE(loadAntimonyString(oneline), -1) << getLastError();
+  string expected = getSBMLString(NULL);
+  clearPreviousLoads();
+  ASSERT_NE(loadAntimonyString(multiline), -1) << getLastError();
+  EXPECT_EQ(expected, string(getSBMLString(NULL)));
+  freeAll();
+  clearPreviousLoads();
+}

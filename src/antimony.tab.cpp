@@ -4360,6 +4360,70 @@ void antimony_yyerror(char const *s)
   }
 }
 
+// How many parentheses are open, not counting any that never get closed.
+int antimony_yyparen_depth = 0;
+
+// Whether the parenthesis that was just read is closed before the statement can end.
+// (The one in the interaction arrow '-(' never is.)  Leaves the input where it was.
+static bool ParenthesisIsClosed()
+{
+  istream* input = g_registry.input;
+  streampos start = input->tellg();
+  int depth = 1;
+  char cc = 0;
+  char prev = 0;
+  bool stop = false;
+  while (!stop && depth > 0 && input->get(cc)) {
+    int next = input->peek();
+    switch (cc) {
+    case '(':
+      depth++;
+      break;
+    case ')':
+      depth--;
+      break;
+    case ';':
+    case ':':
+      stop = true;
+      break;
+    case '=':
+      if (next == '=') {
+        input->get(cc);
+      }
+      else if (prev != '<' && prev != '>' && prev != '!') {
+        stop = true; //An assignment: the next statement has started.
+      }
+      break;
+    case '"':
+    case '`':
+      for (char quote = cc; input->get(cc) && cc != quote; ) {
+        if (cc == '\\') input->get(cc);
+      }
+      break;
+    case '#':
+      while (input->peek() != '\n' && input->peek() != '\r' && input->get(cc)) {}
+      break;
+    case '/':
+      if (next == '/') {
+        while (input->peek() != '\n' && input->peek() != '\r' && input->get(cc)) {}
+      }
+      else if (next == '*') {
+        input->get(cc);
+        cc = 0;
+        for (char last = 0; !(last == '*' && cc == '/') && input->good(); ) {
+          last = cc;
+          input->get(cc);
+        }
+      }
+      break;
+    }
+    prev = cc;
+  }
+  input->clear();
+  input->seekg(start);
+  return depth == 0;
+}
+
 int antimony_yylex(void)
 {
   char cc = 0;
@@ -4409,10 +4473,14 @@ int antimony_yylex(void)
   if (cc == '\\') {
     g_registry.input->get(cc);
     if (cc == '\r' || cc == '\n' || cc == ' ') {
+      char prev = 0;
       while ((cc == '\r' || cc == '\n' || cc == ' ') && !g_registry.input->eof()) {
+        if (cc == '\r' || (cc == '\n' && prev != '\r')) {
+          ++antimony_yylloc_last_line;
+        }
+        prev = cc;
         g_registry.input->get(cc);
       }
-      ++antimony_yylloc_last_line;
       g_registry.input->unget();
       return antimony_yylex();
     }
@@ -4695,6 +4763,9 @@ int antimony_yylex(void)
         else {
           nextstar = false;
         }
+        if (cc == '\n') {
+          ++antimony_yylloc_last_line;
+        }
         g_registry.input->get(cc);
       }
       return antimony_yylex();
@@ -4736,6 +4807,9 @@ int antimony_yylex(void)
         g_registry.input->get(cc);
         g_registry.input->get(cc);
         while (cc != '`' && !g_registry.input->eof()) {
+          if (cc == '\n') {
+            ++antimony_yylloc_last_line;
+          }
           textstring += cc;
           g_registry.input->get(cc);
           if (cc=='`') {
@@ -4808,6 +4882,16 @@ int antimony_yylex(void)
   }
   if (cc == '\n') {
     ++antimony_yylloc_last_line;
+    if (antimony_yyparen_depth > 0) {
+      //Expressions in parentheses can be split over several lines.
+      return antimony_yylex();
+    }
+  }
+  if (cc == '(' && (antimony_yyparen_depth > 0 || ParenthesisIsClosed())) {
+    ++antimony_yyparen_depth;
+  }
+  if (cc == ')' && antimony_yyparen_depth > 0) {
+    --antimony_yyparen_depth;
   }
   if ((cc<32 && cc != 9 && cc != 10 && cc != 13) || cc > 126) {
     stringstream err;

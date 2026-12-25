@@ -193,11 +193,18 @@ bool UncertWrapper::TransferAnnotationTo(SBase * sbmlobj, std::string metaid) co
     case DISTRIB_UNCERTTYPE_VARIANCE:
       uparam = uncert->createUncertParameter();
       break;
+    case DISTRIB_UNCERTTYPE_EXTERNALPARAMETER:
+      if (m_valFormula.IsEmpty()) {
+        uparam = uncert->createUncertParameter();
+        break;
+      }
+      uparam = uncert->createUncertSpan();
+      uspan = static_cast<UncertSpan*>(uparam);
+      break;
     case DISTRIB_UNCERTTYPE_CONFIDENCEINTERVAL:
     case DISTRIB_UNCERTTYPE_CREDIBLEINTERVAL:
     case DISTRIB_UNCERTTYPE_INTERQUARTILERANGE:
     case DISTRIB_UNCERTTYPE_RANGE:
-    case DISTRIB_UNCERTTYPE_EXTERNALPARAMETER:
       uparam = uncert->createUncertSpan();
       uspan = static_cast<UncertSpan*>(uparam);
       break;
