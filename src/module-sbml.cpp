@@ -515,6 +515,9 @@ void Module::AddSubmodelsToDocument(SBMLDocument* sbml, bool layout)
     SBase* therealready = compdoc->getModel(origmod->GetModuleName());
     if (therealready == NULL) {
       const SBMLDocument* subdoc = origmod->GetSBML(true, layout);
+      if (origmod->m_sbmlNeedsLayout) {
+        m_sbmlNeedsLayout = true;
+      }
       const ModelDefinition md(*(subdoc->getModel()));
       int rv = compdoc->addModelDefinition(&md);
     }
@@ -2013,6 +2016,19 @@ void Module::fixFBCStrictIfNeeded(SBMLDocument* doc)
     }
 }
 
+bool Module::AnySubmodelHasLayout() const
+{
+  size_t numsubmods = GetNumVariablesOfType(subModules, true);
+  for (size_t sm = 0; sm < numsubmods; sm++) {
+    //Check the original:  the copy used as a submodel has no layout settings of its own.
+    const Module* submod = g_registry.GetModule(GetNthVariableOfType(subModules, sm, true)->GetModule()->GetModuleName());
+    if (submod->m_autolayout.use || submod->AnySubmodelHasLayout()) {
+      return true;
+    }
+  }
+  return false;
+}
+
 //Whether the model says anything about how its elements (or groups of them) are drawn.
 bool Module::HasLayoutElementSettings() const
 {
@@ -2099,6 +2115,13 @@ void Module::CreateSBMLModel(bool comp, bool layout)
     m_sbml.setPackageRequired("distrib", true);
   }
 #endif
+  if (comp && AnySubmodelHasLayout()) {
+    //Otherwise, the layouts in the model definitions would be invalid.
+    m_sbml.enablePackage(LayoutExtension::getXmlnsL3V1V1(), "layout", true);
+    m_sbml.setPackageRequired("layout", false);
+    m_sbml.enablePackage(RenderExtension::getXmlnsL3V1V1(), "render", true);
+    m_sbml.setPackageRequired("render", false);
+  }
   Model* sbmlmod = m_sbml.createModel();
 
 #ifdef LIBSBML_HAS_PACKAGE_FBC

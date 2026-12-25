@@ -262,6 +262,7 @@ public:
   void  DiscardSBML(); //Forces the SBML to be recreated when next asked for.
   std::string DescribeSharedStoichiometry() const;
   bool HasLayoutElementSettings() const;
+  bool AnySubmodelHasLayout() const;
   void  SetAssignmentFor(libsbml::Model* sbmlmod, const Variable* var, const std::map<const Variable*, Variable>& syncmap, bool comp, std::set<std::pair<std::string, const Variable*> > referencedVars);
   void  FindOrCreateLocalVersionOf(const Variable* var, libsbml::Model* sbmlmod);
   std::vector<const Variable*> GetSynchronizedVariablesFor(const Variable* var);

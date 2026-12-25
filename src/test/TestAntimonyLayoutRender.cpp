@@ -955,3 +955,23 @@ TEST(AntimonyLayoutRender, test_autolayout_is_reproducible)
     clearPreviousLoads();
     freeAll();
 }
+
+//Whichever version is exported first, the layout of a submodel is there and is valid.
+TEST(AntimonyLayoutRender, test_layout_only_in_submodel)
+{
+    const char* settings[] = { "model.layout = on", "S1.position = {100, 100}" };
+    for (int s = 0; s < 2; s++) {
+        string model = string("model sub()\n S1 -> S2; 1;\n ") + settings[s] + "\nend\nmodel main()\n A: sub();\nend\n";
+        ASSERT_NE(loadAntimonyString(model.c_str()), -1) << getLastError();
+        string compfirst = getCompSBMLString(NULL);
+        EXPECT_NE(compfirst.find("<layout:speciesGlyph "), string::npos);
+        clearPreviousLoads();
+        ASSERT_NE(loadAntimonyString(model.c_str()), -1) << getLastError();
+        getSBMLString(NULL);
+        EXPECT_EQ(compfirst, string(getCompSBMLString(NULL)));
+        clearPreviousLoads();
+        EXPECT_NE(loadSBMLString(compfirst.c_str()), -1) << getLastError();
+        clearPreviousLoads();
+        freeAll();
+    }
+}
