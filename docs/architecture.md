@@ -28,6 +28,7 @@ Nearly all the time went into steps 2 to 4, and very little into parsing.
 ## What changed
 
 - **Validate once.** A model without submodels or ports is validated as plain SBML, and that document is kept for export. If there are errors, the hierarchical version is checked as well, so error messages stay as complete as before.
+- **Warnings only when asked.** libSBML words some warnings differently for hierarchical SBML, and repeats most of them. `CompleteSBMLMessages` makes that list when `getSBMLWarnings` or `getSBMLInfoMessages` is called, so it is the same as before, and loading does not wait for it.
 - **Lay out only when exporting.** Validation doesn't depend on where nodes are, so loading skips the automatic layout.
 - **Fast layout behind the same interface.** `autolayout/` replaces three SBMLNetwork files at link time. No caller changed. This is a real seam: two implementations satisfy it.
 - **One function to validate.** `checkConsistencyExceptUnits` holds the workaround for libSBML's slow text-glyph rule. It has several callers and one place to fix.
