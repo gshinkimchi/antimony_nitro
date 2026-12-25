@@ -1,4 +1,4 @@
-"""Every name, number type, unit and SBO term everywhere it can stand, about 63,000 tiny models: hashes of
+"""Every name, number type, unit and SBO term everywhere it can stand, about 52,000 tiny models: hashes of
 what a build returns for them, to compare with 'diff':
 
     PYTHONPATH=PKG python tables.py > OUT

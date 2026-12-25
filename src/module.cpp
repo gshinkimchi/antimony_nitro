@@ -170,6 +170,7 @@ Module::Module(const Module& src)
     m_sbmlNeedsLayout(src.m_sbmlNeedsLayout),
     m_messagesPending(src.m_messagesPending),
     m_messagesDimensionless(src.m_messagesDimensionless),
+    m_messagesSBML(src.m_messagesSBML),
     m_libsbml_info(src.m_libsbml_info),
     m_libsbml_warnings(src.m_libsbml_warnings),
     m_hasFBC(src.m_hasFBC),
@@ -216,6 +217,7 @@ Module& Module::operator=(const Module& src)
   m_sbml = src.m_sbml;
   m_sbmlNeedsLayout = src.m_sbmlNeedsLayout;
   m_messagesPending = src.m_messagesPending;
+  m_messagesSBML = src.m_messagesSBML;
   m_messagesDimensionless = src.m_messagesDimensionless;
   m_libsbml_info = src.m_libsbml_info;
   m_libsbml_warnings = src.m_libsbml_warnings;
@@ -1732,6 +1734,14 @@ void Module::DiscardSBML()
   m_variablesOfTypeCache.clear();
 }
 
+static SBMLDocument* ReadAndCheck(const string& sbml)
+{
+  SBMLReader reader;
+  SBMLDocument* doc = reader.readSBMLFromString(sbml);
+  checkConsistencyExceptUnits(doc);
+  return doc;
+}
+
 // Write our SBML, read it back, and validate it.  Reading it back is what finds
 // errors (missing attributes, bad syntax) that checkConsistency alone doesn't.
 SBMLDocument* Module::CreateCheckedRoundTrip(bool comp, bool layout)
@@ -1739,17 +1749,39 @@ SBMLDocument* Module::CreateCheckedRoundTrip(bool comp, bool layout)
   stringstream stream;
   SBMLWriter writer;
   writer.writeSBML(GetSBML(comp, layout), stream);
-  SBMLReader reader;
-  SBMLDocument* doc = reader.readSBMLFromString(stream.str());
-  checkConsistencyExceptUnits(doc);
-  return doc;
+  return ReadAndCheck(stream.str());
 }
 
 // A model without problems was checked in its plain form only, but libSBML has other messages (and most of
 // them twice) for the hierarchical form.  Checking that takes long and few people ask, so it is done here.
 void Module::CompleteSBMLMessages()
 {
+  KeepSBMLForMessages();
+  if (m_messagesSBML.empty()) return;
+  SBMLDocument* testdoc = ReadAndCheck(m_messagesSBML);
+  m_messagesSBML.clear();
+  removeBooleanErrors(testdoc);
+  m_libsbml_info = "";
+  m_libsbml_warnings = "";
+  string trueerrors;
+  ProcessSBMLErrorLog(testdoc->getErrorLog(), trueerrors);
+  delete testdoc;
+}
+
+// The part of it that must be done before anything changes.
+void Module::KeepSBMLForMessages(bool change)
+{
   if (m_messagesPending == 0) return;
+  if (change && m_sbml.getModel() != NULL && m_messagesPending == g_registry.GetUserFunctions().size() + 1 && m_messagesDimensionless == g_registry.GetBareNumbersAreDimensionless()) {
+    //PrepareForChange wants the same document.
+    m_messagesPending = 0;
+    DiscardSBML();
+    stringstream stream;
+    SBMLWriter writer;
+    writer.writeSBML(GetSBML(true), stream);
+    m_messagesSBML = stream.str();
+    return;
+  }
   SBMLDocument sbml(m_sbml);
   bool needsLayout = m_sbmlNeedsLayout;
   string error = g_registry.GetError();
@@ -1760,13 +1792,10 @@ void Module::CompleteSBMLMessages()
   m_messagesPending = 0;
 
   DiscardSBML();
-  SBMLDocument* testdoc = CreateCheckedRoundTrip(true, true);
-  removeBooleanErrors(testdoc);
-  m_libsbml_info = "";
-  m_libsbml_warnings = "";
-  string trueerrors;
-  ProcessSBMLErrorLog(testdoc->getErrorLog(), trueerrors);
-  delete testdoc;
+  stringstream stream;
+  SBMLWriter writer;
+  writer.writeSBML(GetSBML(true, true), stream);
+  m_messagesSBML = stream.str();
 
   g_registry.SetCheckContext(functions, dimensionless);
   g_registry.ClearWarnings();
