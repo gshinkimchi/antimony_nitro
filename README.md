@@ -6,7 +6,20 @@ This is an independent fork of Antimony 3.3.0 by Lucian Smith, Herbert Sauro and
 
 ## Speed
 
-@SPEED@
+Antimony comes with [its own benchmark](src/test/runtime_evaluation/evaluation.py): ten large models from BioModels, converted in both directions. Unchanged, it gives these totals on an Apple M5 Pro:
+
+| | Antimony 3.3.0 | antimony_nitro | |
+|---|---:|---:|---:|
+| SBML to Antimony | 21.42 s | 18.0 ms | **1,187 times faster** |
+| Antimony to SBML | 14.55 s | 17.1 ms | **852 times faster** |
+| Both | 35.98 s | 35.1 ms | **1,024 times faster** |
+
+This isn't the speedup for every model:
+
+- It comes from a new implementation in Rust, the *fast path*, which uses several processor cores for large models. On one core, these totals are several hundred times faster instead.
+- The fast path only accepts models that it is sure to convert exactly like the original. For others, such as models with submodels or a layout, the C++ code runs as before. That code got faster too, but by far less.
+
+[docs/results.md](docs/results.md) has the details.
 
 ## What else is different
 
