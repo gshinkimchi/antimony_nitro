@@ -84,7 +84,7 @@ impl Model {
         // The open elements, and whether they have text in them.
         let mut stack = [(Str::default(), false); 32];
         let mut depth = 0;
-        let mut tops = 0;
+        let (mut tops, mut body) = (0, false);
         loop {
             // Text up to the next tag.
             let from = self.pos;
@@ -150,7 +150,7 @@ impl Model {
             h.start(name);
             let ns = match self.x.attrs.iter().position(|a| self.b(a.name) == b"xmlns") {
                 Some(i) => {
-                    if self.b(self.x.attrs[i].val) != b"http://www.w3.org/1999/xhtml" || depth > 0 {
+                    if self.b(self.x.attrs[i].val) != b"http://www.w3.org/1999/xhtml" {
                         bail!();
                     }
                     h.out.extend_from_slice(b" xmlns=\"http://www.w3.org/1999/xhtml\"");
@@ -159,9 +159,10 @@ impl Model {
                 None => usize::MAX,
             };
             if depth == 0 {
-                // libSBML wants one of these, in the namespace of XHTML.
+                // libSBML wants these, in the namespace of XHTML.
                 tops += 1;
-                if tops > 1 || ns == usize::MAX || !matches!(name, b"body" | b"p" | b"div" | b"h1" | b"h2" | b"h3" | b"ul" | b"ol") {
+                body |= matches!(name, b"body" | b"html");
+                if ns == usize::MAX || (tops > 1 && body) || !matches!(name, b"html" | b"body" | b"p" | b"div" | b"h1" | b"h2" | b"h3" | b"ul" | b"ol") {
                     bail!();
                 }
             }
@@ -474,7 +475,7 @@ impl<'a> Converter<'a> {
                 }
             }
             b"hr" => self.put(b"\n---\n"),
-            b"notes" | b"body" | b"span" | b"sup" | b"sub" | b"small" | b"big" | b"tt" | b"font" | b"center"
+            b"notes" | b"html" | b"body" | b"span" | b"sup" | b"sub" | b"small" | b"big" | b"tt" | b"font" | b"center"
             | b"address" | b"dl" | b"dt" | b"dd" | b"abbr" | b"acronym" | b"q" | b"var" | b"kbd" | b"samp" => {}
             _ => bail!(),
         }

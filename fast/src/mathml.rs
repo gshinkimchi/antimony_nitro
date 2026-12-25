@@ -106,33 +106,9 @@ impl Model {
     /// Reads the rest of the element `math`.
     pub fn math(&mut self) -> R<u32> {
         self.math_start()?;
-        let from = self.nodes.len();
-        self.sb.called = false;
         let n = self.math_node(0)?;
         self.end_of(b"math")?;
-        for d in &self.nodes[from..] {
-            // libSBML takes `1/2` for a rational number. Antimony loses those
-            // in `exp(1/2)`, or next to a function that it writes out.
-            let k = match d.op {
-                N_DIV if self.sb.called => d,
-                N_LOG | N_ROOT => &self.nodes[d.b as usize],
-                op if op >= N_ABS && d.n == 1 => &self.nodes[d.a as usize],
-                _ => continue,
-            };
-            if k.op == N_DIV && self.is_whole(k.a) && self.is_whole(k.b) {
-                bail!();
-            }
-        }
         Ok(n)
-    }
-
-    /// Whether this is a number that is written without a point or an exponent.
-    fn is_whole(&self, mut n: u32) -> bool {
-        while self.nodes[n as usize].op == N_MINUS && self.nodes[n as usize].n == 1 {
-            n = self.nodes[n as usize].a;
-        }
-        matches!(self.nodes[n as usize].op, N_INT | N_REAL)
-            && self.b(self.literal(n)).iter().all(|c| c.is_ascii_digit())
     }
 
     /// The text of a number.
@@ -251,7 +227,7 @@ impl Model {
         Ok(())
     }
 
-    /// The URL of a csymbol, whose text must be the end of it.
+    /// The URL of a csymbol. Its text says nothing.
     fn csymbol(&mut self) -> R<&'static [u8]> {
         const URLS: [&[u8]; 2] = [b"http://www.sbml.org/sbml/symbols/time", b"http://www.sbml.org/sbml/symbols/delay"];
         if self.x.empty || self.x.attrs.len() != 2 {
@@ -265,9 +241,9 @@ impl Model {
                 _ => bail!(),
             }
         }
-        let t = self.text(b"csymbol")?;
+        self.text(b"csymbol")?;
         match url {
-            Some(u) if self.b(self.trimmed(t)) == &u[33..] => Ok(u),
+            Some(u) => Ok(u),
             _ => bail!(),
         }
     }
@@ -518,7 +494,8 @@ impl Model {
         }
         self.end_of(b"piecewise")?;
         // What Antimony's `%` becomes in SBML is made a `%` again.
-        if n < 2 || (n == 3 && self.nodes[first as usize].op == N_MINUS) {
+        let start = self.nodes[first as usize];
+        if n < 2 || (n == 3 && start.op == N_MINUS && start.n == 2 && self.nodes[start.next as usize].op == N_XOR) {
             bail!();
         }
         Ok(self.push(N_PIECEWISE, false, n, first, last))
@@ -528,7 +505,6 @@ impl Model {
         if self.syms[f as usize].qual != D_FUNC {
             bail!();
         }
-        self.sb.called = true;
         let l = self.sb.lambdas[self.syms[f as usize].var as usize];
         if l.b1 - l.b0 != n as u32 {
             bail!();
