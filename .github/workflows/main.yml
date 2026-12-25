@@ -29,54 +29,54 @@ jobs:
             build_type: Debug
             build_python: ON
             build_qt_antimony: OFF
-          - name: macos-14-release
+          - name: macos-15-release
             os_type: macos
-            os_name: macos-14
+            os_name: macos-15
             build_type: Release
             build_python: ON
             build_qt_antimony: OFF
-          - name: macos-14-debug
+          - name: macos-15-debug
             os_type: macos
-            os_name: macos-14
+            os_name: macos-15
             build_type: Debug
             build_python: ON
             build_qt_antimony: OFF
           - name: ubuntu-latest-release
             os_type: ubuntu
-            os_name: ubuntu-latest
+            os_name: ubuntu-24.04
             build_type: Release
             build_python: ON
             build_qt_antimony: ON
           - name: ubuntu-latest-debug
             os_type: ubuntu
-            os_name: ubuntu-latest
+            os_name: ubuntu-24.04
             build_type: Debug
             build_python: ON
             build_qt_antimony: OFF
           - name: windows-latest-release
             os_type: windows
-            os_name: windows-latest
+            os_name: windows-2025-vs2026
             expat_lib_name: libexpatmd.lib
             build_type: Release
             build_python: ON
             build_qt_antimony: ON
           - name: windows-latest-debug
             os_type: windows
-            os_name: windows-latest
+            os_name: windows-2025-vs2026
             expat_lib_name: libexpatdMD.lib
             build_type: Debug
             build_python: OFF
             build_qt_antimony: OFF
           - name: manylinux_2_28-release
             os_type: manylinux
-            os_name: ubuntu-latest
+            os_name: ubuntu-24.04
             container_image: quay.io/pypa/manylinux_2_28_x86_64
             build_type: Release
             build_python: ON
             build_qt_antimony: OFF
           - name: manylinux_2_28-debug
             os_type: manylinux
-            os_name: ubuntu-latest
+            os_name: ubuntu-24.04
             container_image: quay.io/pypa/manylinux_2_28_x86_64
             build_type: Debug
             build_python: ON
@@ -250,7 +250,7 @@ jobs:
             binary_file_name=${{ matrix.antimony_deps_name }}-${os_name_without_build_type}-${host_architecture}-${{ matrix.platform.build_type }}
           fi
           curl -LO "https://github.com/${{ matrix.antimony_deps_owner }}/${{ matrix.antimony_deps_repo }}/releases/download/${{ matrix.antimony_deps_release_version }}/$binary_file_name.zip"
-          unzip -q $binary_file_name.zip
+          unzip -q $binary_file_name.zip || 7z x -y $binary_file_name.zip > /dev/null
           rm $binary_file_name.zip
           if [ -d "$binary_file_name" ]; then
             mv "$binary_file_name"/* .

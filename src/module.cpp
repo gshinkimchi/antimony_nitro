@@ -1652,6 +1652,9 @@ bool Module::Finalize()
     // adding them more than once repeats warnings.
     bool aliases = m_autolayout.use && HasLayoutForAliases();
     SBMLDocument* testdoc = CreateCheckedRoundTrip(hierarchical || aliases, aliases);
+    if (testdoc->getNumErrors(LIBSBML_SEV_ERROR)) {
+      fixFBCStrictIfNeeded(testdoc);
+    }
     if (!aliases && (!hierarchical || m_sbmlNeedsLayout) && testdoc->getNumErrors(LIBSBML_SEV_ERROR) + testdoc->getNumErrors(LIBSBML_SEV_FATAL) > 0) {
       delete testdoc;
       testdoc = CreateCheckedRoundTrip(true, true);
