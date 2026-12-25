@@ -84,6 +84,7 @@ public:
   void ClearModules();
   void FreeVariables();
   void FreeFormulas();
+  void ClearModuleSets(); //All that is left to clear after models that never had Modules
   void ClearAll();
 
   void   AddDirectory(std::string directory);

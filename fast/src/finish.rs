@@ -439,7 +439,7 @@ impl Model {
         notes.sort_by_key(|n| n.0);
         let groups: Vec<_> = notes.chunk_by(|a, b| a.0 == b.0).collect();
         let write = |groups: &[&[(u32, Str)]]| {
-            let (mut html, mut ends) = (Vec::new(), Vec::with_capacity(groups.len()));
+            let (mut html, mut ends) = (Vec::with_capacity(groups.len() * 160), Vec::with_capacity(groups.len()));
             for group in groups {
                 let pieces: Vec<&[u8]> = group.iter().map(|n| self.b(n.1)).collect();
                 let depth = if group[0].0 == self.ann { 2 } else { 4 };

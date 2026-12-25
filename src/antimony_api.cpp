@@ -683,7 +683,12 @@ LIB_EXTERN bool revertTo(long index)
 LIB_EXTERN void clearPreviousLoads()
 {
   g_fastpath.Clear();
+  if (g_fastpath.m_registryIsClear) {
+    RegistryAsIs().ClearModuleSets();
+    return;
+  }
   g_registry.ClearAll();
+  g_fastpath.m_registryIsClear = true;
 }
 
 LIB_EXTERN void addDirectory(const char* directory)
