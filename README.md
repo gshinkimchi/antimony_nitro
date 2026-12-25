@@ -25,8 +25,20 @@ This isn't the speedup for every model:
 ## What else is different
 
 - Problems that users reported: slow layouts ([191](https://github.com/sys-bio/antimony/issues/191)), `uncertParameter` without a value ([190](https://github.com/sys-bio/antimony/issues/190)), `const` with a rule ([189](https://github.com/sys-bio/antimony/issues/189)), expressions over several lines ([188](https://github.com/sys-bio/antimony/issues/188)), arrowhead styles ([121](https://github.com/sys-bio/antimony/issues/121)) and replaced stoichiometries ([63](https://github.com/sys-bio/antimony/issues/63)).
-- Problems found while testing: `revertTo` damaged models that use conversion factors. In files with several models, the earlier ones lost `model.conversionFactor` and layout colors. Charges of species were read as 0 from SBML files with version 1 or 2 of the `fbc` package. Layouts in submodels were lost, and some layouts never finished loading.
-- libSBML's warnings are given once instead of twice.
+- Wrong results, found while testing:
+  - Charges of species were read as 0 from SBML files with version 1 or 2 of the `fbc` package.
+  - Fractional exponents of units, such as 1.5, were cut to a whole number.
+  - `revertTo` damaged models that use conversion factors. In files with several models, the earlier ones lost `model.conversionFactor` and layout colors.
+  - Layouts of submodels were lost.
+  - Settings for the parts of a drawn reaction in a submodel were written with names that Antimony could not read back.
+  - The SBML was out of date after `addDefaultInitialValues` or `setBareNumbersAreDimensionless`.
+  - A number at the very end of a file, without a line end after it, was read wrong: `x = 1000` became 1000.00000000009, and `x = 1.` became 1.1.
+  - After an error on the last line of a file, the next model was empty.
+  - Errors gave a wrong line number after a comment or a note of several lines.
+  - A reaction with a rate that Antimony cannot read disappeared without a word. Now there is a warning.
+- Fractions of whole numbers: libSBML reads `(1/2)` as one number. So `exp(1/2)` and `f(1/2)` were rejected, and an SBML model could even lose the equation that had such a fraction.
+- Other valid models that were rejected: files with old Mac line ends, and SBML with functions called within each other many times.
+- Crashes, also found while testing: bare numbers together with a layout, constraints that are not flux bounds, replaced uncertainties, deleted reactions in submodels of submodels, and SBML with the wrong namespace. Some layouts never finished loading.
 - The same model always gets the same automatic layout.
 
 Not done: CellML 2 ([86](https://github.com/sys-bio/antimony/issues/86)) and a Matlab tab in the editor ([26](https://github.com/sys-bio/antimony/issues/26)).

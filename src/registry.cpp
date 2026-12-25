@@ -224,9 +224,8 @@ int Registry::OpenFile(const string& filename, bool antOnly)
   //}
 
   //If that failed, set up the 'input' member variable so we can parse it as Antimony.
-  ifstream* inputfile = new ifstream;
-  inputfile->open(newname.c_str(), ios::in);
-  if (!inputfile->is_open() || !inputfile->good()) {
+  ifstream inputfile(newname.c_str(), ios::in);
+  if (!inputfile.is_open() || !inputfile.good()) {
     string error = "Input file ";
     error += filename;
     if (newname != filename) {
@@ -234,14 +233,21 @@ int Registry::OpenFile(const string& filename, bool antOnly)
     }
     error += " exists, but seemingly cannot be read from.  Check the permissions on the file and try again.  If this still does not work, contact us letting us know how you got this error.";
     SetError(error);
-    delete inputfile;
     return 0;
+  }
+  //The lexer looks ahead and puts characters back, which a file stream doesn't always allow.
+  stringstream contents;
+  contents << inputfile.rdbuf();
+  string text = contents.str();
+  //As in OpenString.  Without it, a number at the very end is read wrong:  1000 as 1000.00000000009.
+  if (text.empty() || text[text.size()-1] != '\n') {
+    text.push_back('\n');
   }
   m_files.push_back(newname);
   if (input != NULL) {
     m_oldinputs.push_back(input);
   }
-  input = inputfile;
+  input = new istringstream(text);
   antimony_yylloc_last_lines.push_back(antimony_yylloc_last_line);
   antimony_yylloc_last_line = 1;
   antimony_yylloc_first_line = 1;
