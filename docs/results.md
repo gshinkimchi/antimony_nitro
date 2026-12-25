@@ -31,7 +31,7 @@ So SBML to Antimony is more than 1,000 times faster for these models as a whole,
 
 ## All of BioModels, SBML to Antimony
 
-The ten files of the benchmark were written by programs that use few of SBML's features. An earlier version of the fast path accepted those ten, but only 7 of the 1,075 SBML files of BioModels that were tried later. The others have notes, functions, units, older versions of SBML and so on, and got almost no faster. Now it accepts 877 of them. The best of up to three runs for each file:
+The ten files of the benchmark use few of SBML's features. An earlier version of the fast path accepted those ten, but only 7 of the 1,075 SBML files of BioModels that were tried later. The others have notes, functions, units, older versions of SBML and so on, and got almost no faster. Now it accepts 877 of them. The best of up to three runs for each file:
 
 | Files | Number | Original | Fork | All together | Median file |
 |---|---:|---:|---:|---:|---:|
