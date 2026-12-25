@@ -538,3 +538,12 @@ TEST(AntimonyErrors, stoichiometry_replaced_from_another_reaction)
   freeAll();
   clearPreviousLoads();
 }
+
+// A species without a compartment is in the default one, so this is circular.
+TEST(AntimonyErrors, defaultCompartmentFromItsSpecies)
+{
+  clearPreviousLoads();
+  EXPECT_EQ(loadAntimonyString("compartment default_compartment; species S1; default_compartment = S1"), -1);
+  EXPECT_NE(std::string(getLastError()).find("circular"), std::string::npos);
+  freeAll();
+}

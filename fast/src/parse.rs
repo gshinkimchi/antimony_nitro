@@ -319,7 +319,7 @@ impl Model {
                 x.val = Formula { root, kind: FK::Number, val: one, ..EMPTY };
                 x.sbo = 410;
                 x.cn = Cn::Const;
-                self.explicit_default = true;
+                self.explicit_default = v;
                 return v;
             }
             _ => return v,

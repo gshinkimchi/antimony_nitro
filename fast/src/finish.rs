@@ -40,7 +40,7 @@ impl Model {
         self.check_reactions()?;
         self.check_events()?;
         self.finish_fbc()?;
-        self.need_default = !self.explicit_default
+        self.need_default = self.explicit_default == NONE
             && self.by_type[Ty::Spec as usize].iter().any(|v| self.place(*v) == NONE);
         self.declared_modifiers();
         self.write_notes()
@@ -211,7 +211,10 @@ impl Model {
                 let next = if i < n {
                     self.fvars[(f.v0 + i) as usize]
                 } else if i == n && x.ty != Ty::Rxn {
-                    self.place(v)
+                    match self.place(v) {
+                        NONE if x.ty == Ty::Spec => self.explicit_default,
+                        c => c,
+                    }
                 } else {
                     NONE
                 };
