@@ -22,6 +22,7 @@
 #endif
 
 #include "antimony_api.h"
+#include "fastpath.h"
 #include "registry.h"
 #include "stringx.h"
 #include "sbmlx.h"
@@ -238,42 +239,8 @@ long ParseFile(string oldlocale)
   return static_cast<long>(g_registry.SaveModules());
 }
 
-
-//Exported routines:
-
-LIB_EXTERN char* getVersionStr()
-{
-  return getCharStar(LIBANTIMONY_VERSION_STRING);
-}
-
-LIB_EXTERN long loadString(const char* model)
-{
-  long retval = -1;
-  g_registry.ClearWarnings();
-  retval = loadSBMLString(model);
-  if (retval != -1) return retval;
-#ifndef NCELLML
-  retval = loadCellMLString(model);
-  //xmlSetStructuredErrorFunc(NULL, NULL);
-  if (retval != -1) return retval;
-#endif
-  return loadAntimonyString(model);
-}
-
-LIB_EXTERN long loadFile(const char* filename)
-{
-  long retval = -1;
-  g_registry.ClearWarnings();
-  retval = loadSBMLFile(filename);
-  if (retval != -1) return retval;
-#ifndef NCELLML
-  retval = loadCellMLFile(filename);
-  if (retval != -1) return retval;
-#endif
-  return loadAntimonyFile(filename);
-}
-
-LIB_EXTERN long loadAntimonyString(const char* model)
+//Goes straight to the C++ parser.  If 'handle' is given, the result is stored there.
+long ParseAntimonyString(const char* model, long handle)
 {
   string oldlocale = setlocale(LC_ALL, NULL);
   setlocale(LC_ALL, "C");
@@ -289,11 +256,71 @@ LIB_EXTERN long loadAntimonyString(const char* model)
     return -1;
   }
   assert(ofreturn==1); //antimony file
-  return ParseFile(oldlocale);
+  long ret = ParseFile(oldlocale);
+  if (handle != 0 && ret != -1) {
+    g_registry.MoveSavedModulesTo(handle);
+    ret = handle;
+  }
+  return ret;
+}
+
+//The routines below may be called for a model that only the fast path knows.
+// So here (and only here) every use of the registry first makes sure that the
+// Modules exist;  the few that work without them use 'RegistryAsIs'.
+static Registry& RegistryAsIs()
+{
+  return g_registry;
+}
+
+#define g_registry RegistryWithModules()
+
+//Exported routines:
+
+LIB_EXTERN char* getVersionStr()
+{
+  return getCharStar(LIBANTIMONY_VERSION_STRING);
+}
+
+LIB_EXTERN long loadString(const char* model)
+{
+  long retval = g_fastpath.LoadString(model);
+  if (retval != 0) return retval;
+  g_registry.ClearWarnings();
+  retval = loadSBMLString(model);
+  if (retval != -1) return retval;
+#ifndef NCELLML
+  retval = loadCellMLString(model);
+  //xmlSetStructuredErrorFunc(NULL, NULL);
+  if (retval != -1) return retval;
+#endif
+  return loadAntimonyString(model);
+}
+
+LIB_EXTERN long loadFile(const char* filename)
+{
+  long retval = g_fastpath.LoadFile(filename);
+  if (retval != 0) return retval;
+  g_registry.ClearWarnings();
+  retval = loadSBMLFile(filename);
+  if (retval != -1) return retval;
+#ifndef NCELLML
+  retval = loadCellMLFile(filename);
+  if (retval != -1) return retval;
+#endif
+  return loadAntimonyFile(filename);
+}
+
+LIB_EXTERN long loadAntimonyString(const char* model)
+{
+  long retval = g_fastpath.LoadString(model);
+  if (retval != 0) return retval;
+  return ParseAntimonyString(model, 0);
 }
 
 LIB_EXTERN long loadAntimonyFile(const char* filename)
 {
+  long retval = g_fastpath.LoadFile(filename);
+  if (retval != 0) return retval;
   string oldlocale = setlocale(LC_ALL, NULL);
   setlocale(LC_ALL, "C");
   g_registry.ClearModules();
@@ -634,11 +661,13 @@ LIB_EXTERN unsigned long getNumFiles()
 
 LIB_EXTERN bool revertTo(long index)
 {
+  if (g_fastpath.RevertTo(index)) return true;
   return !g_registry.RevertToModuleSet(index);
 }
 
 LIB_EXTERN void clearPreviousLoads()
 {
+  g_fastpath.Clear();
   g_registry.ClearAll();
 }
 
@@ -659,7 +688,7 @@ LIB_EXTERN void setRemoveFunctionDefinitions(bool removeFunctionDefinitions)
 
 LIB_EXTERN char* getLastError()
 {
-  return getCharStar((g_registry.GetError()).c_str());
+  return getCharStar(RegistryAsIs().GetError().c_str());
 }
 
 LIB_EXTERN char* getWarnings()
@@ -711,6 +740,8 @@ LIB_EXTERN char*  getNthModuleName(unsigned long n)
 
 LIB_EXTERN char* getMainModuleName()
 {
+  const char* name = g_fastpath.GetMainModuleName();
+  if (name != NULL) return getCharStar(name);
   const Module* mainmod = g_registry.GetMainModule();
   if (mainmod==NULL) {
     string error = "There is no main module.";
@@ -2293,6 +2324,11 @@ LIB_EXTERN int writeCompSBMLFile(const char* filename, const char* moduleName)
 
 char* getSBMLStringInternal(const char* moduleName, bool comp)
 {
+  char* fast = comp ? NULL : g_fastpath.GetSBML(moduleName);
+  if (fast != NULL) {
+    RegistryAsIs().m_charstars.push_back(fast);
+    return fast;
+  }
   const SBMLDocument* sbmldoc;
   if (moduleName != NULL) {
     if (!checkModule(moduleName)) return NULL;
@@ -2375,7 +2411,7 @@ LIB_EXTERN void setBareNumbersAreDimensionless(bool dimensionless)
 
 LIB_EXTERN void freeAll()
 {
-  g_registry.FreeAll();
+  RegistryAsIs().FreeAll();
 }
 
 

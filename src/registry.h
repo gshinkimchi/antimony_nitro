@@ -191,6 +191,10 @@ public:
   std::string GetError() {return m_error;};
   std::vector<std::string> GetWarnings() {return m_warnings;};
   size_t SaveModules();
+  //For models whose Modules are made later:  a file handle with nothing in it yet.
+  size_t ReserveModuleSet();
+  //Moves the most recently saved modules to that handle.
+  void MoveSavedModulesTo(size_t handle);
   bool RevertToModuleSet(long n);
 
   size_t GetNumUserFunctions() const {return m_userfunctions.size();};

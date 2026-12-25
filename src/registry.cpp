@@ -1385,6 +1385,24 @@ size_t Registry::SaveModules()
   return m_oldmodules.size();
 }
 
+size_t Registry::ReserveModuleSet()
+{
+  m_oldmodules.resize(m_oldmodules.size()+1);
+  m_olduserfunctions.resize(m_oldmodules.size());
+  m_oldmodulemaps.resize(m_oldmodules.size());
+  return m_oldmodules.size();
+}
+
+void Registry::MoveSavedModulesTo(size_t handle)
+{
+  m_oldmodules[handle-1].swap(m_oldmodules.back());
+  m_oldmodules.pop_back();
+  m_olduserfunctions[handle-1].swap(m_olduserfunctions.back());
+  m_olduserfunctions.pop_back();
+  m_oldmodulemaps[handle-1].swap(m_oldmodulemaps.back());
+  m_oldmodulemaps.pop_back();
+}
+
 bool Registry::RevertToModuleSet(long n)
 {
   assert(m_oldmodules.size() == m_olduserfunctions.size());

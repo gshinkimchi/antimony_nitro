@@ -403,6 +403,7 @@ file(GLOB LIBANTIMONY_SOURCES
     ${ANTIMONY_SRC_DIR}constraint.cpp
     ${ANTIMONY_SRC_DIR}dnastrand.cpp
     ${ANTIMONY_SRC_DIR}event.cpp
+    ${ANTIMONY_SRC_DIR}fastpath.cpp
     ${ANTIMONY_SRC_DIR}formula.cpp
     ${ANTIMONY_SRC_DIR}kineticLawWrapper.cpp
     ${ANTIMONY_SRC_DIR}layoutWrapper.cpp
@@ -449,6 +450,7 @@ file(GLOB LIBANTIMONY_HEADERS
         ${ANTIMONY_SRC_DIR}dnastrand.h
         ${ANTIMONY_SRC_DIR}enums.h
         ${ANTIMONY_SRC_DIR}event.h
+        ${ANTIMONY_SRC_DIR}fastpath.h
         ${ANTIMONY_SRC_DIR}formula.h
         ${ANTIMONY_SRC_DIR}kineticLawWrapper.h
         ${ANTIMONY_SRC_DIR}layoutWrapper.h
@@ -469,6 +471,37 @@ file(GLOB LIBANTIMONY_HEADERS
         ${ANTIMONY_SRC_DIR}unitelement.h
         ${ANTIMONY_SRC_DIR}variable.h
         )
+
+##### The Rust fast path from Antimony to SBML (see fast/README.md) #####
+find_program(CARGO_EXECUTABLE cargo)
+if (CARGO_EXECUTABLE AND NOT CMAKE_CROSSCOMPILING AND NOT CMAKE_OSX_ARCHITECTURES)
+    set(FAST_PATH_DEFAULT ON)
+else()
+    set(FAST_PATH_DEFAULT OFF)
+endif()
+option(WITH_RUST_FAST_PATH "Use the Rust implementation for models that it supports (needs cargo)" ${FAST_PATH_DEFAULT})
+if (WITH_RUST_FAST_PATH)
+    if (NOT CARGO_EXECUTABLE)
+        message(FATAL_ERROR "WITH_RUST_FAST_PATH needs cargo, which comes with Rust (https://rustup.rs).")
+    endif()
+    set(FAST_PATH_DIR ${CMAKE_CURRENT_BINARY_DIR}/fast)
+    set(FAST_PATH_LIBRARY ${FAST_PATH_DIR}/release/${CMAKE_STATIC_LIBRARY_PREFIX}antimony_fast${CMAKE_STATIC_LIBRARY_SUFFIX})
+    file(GLOB FAST_PATH_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/fast/Cargo.* ${CMAKE_CURRENT_SOURCE_DIR}/fast/src/*.rs)
+    add_custom_command(
+        OUTPUT ${FAST_PATH_LIBRARY}
+        COMMAND ${CARGO_EXECUTABLE} build --release --lib --offline --target-dir ${FAST_PATH_DIR}
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/fast
+        DEPENDS ${FAST_PATH_SOURCES}
+        VERBATIM)
+    add_custom_target(antimony_fast DEPENDS ${FAST_PATH_LIBRARY})
+    set_source_files_properties(${ANTIMONY_SRC_DIR}fastpath.cpp PROPERTIES COMPILE_DEFINITIONS WITH_RUST_FAST_PATH)
+    list(APPEND LIBANTIMONY_LIBS ${FAST_PATH_LIBRARY})
+    if (WIN32)
+        list(APPEND LIBANTIMONY_LIBS ws2_32 userenv bcrypt ntdll)
+    elseif (UNIX AND NOT APPLE)
+        list(APPEND LIBANTIMONY_LIBS dl pthread m)
+    endif()
+endif()
 
 ##### Build the main library #####
 add_library(${LIBANTIMONY_LIBRARY} ${LIBANTIMONY_HEADERS} ${LIBANTIMONY_SOURCES} ${LIBANTIMONY_TRANSLATORS})
@@ -495,6 +528,10 @@ endif()
 
 ##### Build the static library #####
 add_library (${LIBANTIMONY_LIBRARY}-static STATIC ${LIBANTIMONY_SOURCES} ${LIBANTIMONY_HEADERS} ${LIBANTIMONY_TRANSLATORS})
+if (WITH_RUST_FAST_PATH)
+    add_dependencies(${LIBANTIMONY_LIBRARY} antimony_fast)
+    add_dependencies(${LIBANTIMONY_LIBRARY}-static antimony_fast)
+endif()
 
 if (WIN32 AND NOT CYGWIN)
     # don't decorate static library
