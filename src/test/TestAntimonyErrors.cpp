@@ -562,7 +562,7 @@ TEST(AntimonyErrors, modelAfterErrorOnLastLine)
 // These used to be a syntax error, and were lost when read from SBML.
 TEST(AntimonyErrors, functionOfRational)
 {
-  for (const char* formula : {"exp(1/2)", "k*sqrt(-1/2)", "abs(2/-4)", "f(1/3)"}) {
+  for (const char* formula : {"exp(1/2)", "k*sqrt(-1/2)", "abs(2/-4)", "f(1/3)", "k*(1/4000000000000)"}) {
     clearPreviousLoads();
     std::string model = std::string("function f(x) x*2 end; k = 3; a := ") + formula;
     ASSERT_NE(loadAntimonyString(model.c_str()), -1) << getLastError();

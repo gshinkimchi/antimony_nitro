@@ -165,8 +165,8 @@ pub struct Product {
 pub struct Sbml {
     pub level: u8,
     pub version: u8,
-    /// Whether the formula that is read calls a function of the model.
-    pub called: bool,
+    /// Compartments of Level 2 and those around them.
+    pub outside: Vec<(u32, u32)>,
     fbc: bool,
     groups: bool,
     pub has_history: bool,
@@ -241,6 +241,7 @@ impl Sbml {
         self.products.clear();
         self.objective = None;
         self.fluxes.clear();
+        self.outside.clear();
         self.model = None;
         self.ruled.clear();
         self.info_of.clear();
@@ -643,7 +644,7 @@ impl Model {
         if self.x.empty {
             bail!();
         }
-        let mut seen = [Str::default(); 8];
+        let mut seen = [Str::default(); 24];
         let mut n = 0;
         while self.child()? {
             let inner = self.x.ns.len();
@@ -659,7 +660,12 @@ impl Model {
                 },
             };
             let u = self.b(uri);
-            if u.starts_with(b"http://www.sbml.org/sbml/level") || seen[..n].iter().any(|s| self.b(*s) == u) {
+            let twice = seen[..n].iter().any(|s| self.b(*s) == u);
+            if u.starts_with(b"http://www.sbml.org/sbml/level")
+                // Layouts of Level 2.
+                || u.starts_with(b"http://projects.eml.org/bcb/sbml")
+                || (twice && u == RDF)
+            {
                 bail!();
             }
             if n == seen.len() {
@@ -714,11 +720,15 @@ impl Model {
             match prefix {
                 b"bqbiol" | b"bqmodel" => {
                     let q = match qualifier(prefix, local) {
-                        Some(q) if self.x.attrs.is_empty() => q,
+                        Some(q) => q,
                         _ => bail!(),
                     };
                     let want = if prefix == b"bqbiol" { BQBIOL } else { BQMODEL };
-                    if self.uri(prefix).map(|u| self.b(u)) != Some(want) {
+                    // The prefix may be declared again, as the same.
+                    let same = |a: &crate::xml::Attr| {
+                        self.b(a.name).strip_prefix(b"xmlns:") == Some(prefix) && self.b(a.val) == want
+                    };
+                    if self.uri(prefix).map(|u| self.b(u)) != Some(want) || !self.x.attrs.iter().all(same) {
                         bail!();
                     }
                     let r0 = self.res.len() as u32;
@@ -767,8 +777,11 @@ impl Model {
 
     fn bag(&mut self) -> R<()> {
         self.expect(b"rdf:Bag")?;
-        if self.x.empty || !self.x.attrs.is_empty() {
+        if !self.x.attrs.is_empty() {
             bail!();
+        }
+        if self.x.empty {
+            return Ok(());
         }
         while self.child()? {
             let u = self.sole_attr(b"rdf:resource")?;
@@ -1082,8 +1095,7 @@ impl Model {
     }
 
     fn read_function(&mut self) -> R<()> {
-        // Older levels go through another converter.
-        if self.tag() != b"functionDefinition" || (self.sb.level == 2 && self.sb.version < 4) {
+        if self.tag() != b"functionDefinition" {
             bail!();
         }
         let mut o = OBJ;
@@ -1161,11 +1173,12 @@ impl Model {
                 }
                 b"exponent" => {
                     e.exp = self.double(a.val)?;
-                    if e.exp == 0.0 || (self.sb.level == 2 && e.exp.fract() != 0.0) {
+                    if self.sb.level == 2 && e.exp.fract() != 0.0 {
                         bail!();
                     }
                 }
                 b"scale" => e.scale = self.integer(a.val)?,
+                b"offset" if self.sb.level == 2 && self.sb.version == 1 && self.b(a.val) == b"0" => {}
                 b"multiplier" => e.mult = self.double(a.val)?,
                 _ => {
                     self.common(a, &mut o)?;
@@ -1211,7 +1224,7 @@ impl Model {
     }
 
     fn is_like(&self, e: Elem, like: &[(&[u8], f64)]) -> bool {
-        like.iter().any(|(k, x)| self.sym_name(e.kind) == *k && e.exp == *x)
+        like.iter().any(|(k, x)| self.sym_name(e.kind) == *k && (e.exp == *x || *k == b"dimensionless"))
     }
 
     /// The unit `s` must be there, and be one of `like` if that is not empty.
@@ -1246,6 +1259,7 @@ impl Model {
         }
         let l3 = self.sb.level == 3;
         let mut q = Quantity { o: OBJ, size: Num::default(), units: NONE, constant: !l3 };
+        let mut outside = NONE;
         let mut constant = !l3;
         for i in 0..self.x.attrs.len() {
             let a = self.x.attrs[i];
@@ -1256,13 +1270,9 @@ impl Model {
                     q.constant = self.bool(a.val)?;
                     constant = true;
                 }
-                b"spatialDimensions" if self.b(a.val) == b"3" => {}
+                b"spatialDimensions" if matches!(self.b(a.val), b"1" | b"2" | b"3") => {}
                 b"outside" if !l3 => {
-                    // Only what is there already, so that there are no loops.
-                    let s = self.sid(a.val)?;
-                    if self.syms[s as usize].qual != D_COMP {
-                        bail!();
-                    }
+                    outside = self.sid(a.val)?;
                 }
                 _ => self.named(a, &mut q.o)?,
             }
@@ -1272,6 +1282,9 @@ impl Model {
         }
         self.declare(q.o.id, D_COMP)?;
         self.only_info(b"compartment", &mut q.o)?;
+        if outside != NONE {
+            self.sb.outside.push((q.o.id, outside));
+        }
         self.sb.comps.push(q);
         Ok(())
     }
@@ -1312,6 +1325,10 @@ impl Model {
                 b"constant" => {
                     s.constant = self.bool(a.val)?;
                     seen += 1;
+                }
+                // Antimony has no use for these.
+                b"charge" if !l3 => {
+                    self.integer(a.val)?;
                 }
                 b"fbc:charge" if self.sb.fbc => {
                     self.integer(a.val)?;
@@ -1567,13 +1584,17 @@ impl Model {
                 _ => self.common(a, &mut o)?,
             }
         }
-        if r.sp == NONE || !constant || o.sbo != 0 || (l3 && !r.num.set) || r.num.neg {
+        if r.sp == NONE || !constant || (l3 && !r.num.set) || r.num.neg {
             bail!();
         }
         if self.syms[r.sp as usize].qual != D_SPEC {
             bail!();
         }
-        self.no_info(b"speciesReference")?;
+        self.only_info(b"speciesReference", &mut o)?;
+        // Antimony would lose these.
+        if o.info != NONE {
+            bail!();
+        }
         self.sb.refs.push(r);
         Ok(())
     }
@@ -1598,7 +1619,10 @@ impl Model {
         if m.o.name.len > 0 {
             bail!();
         }
-        self.no_info(b"modifierSpeciesReference")?;
+        self.only_info(b"modifierSpeciesReference", &mut m.o)?;
+        if m.o.info != NONE {
+            bail!();
+        }
         self.sb.mods.push(m);
         Ok(())
     }
@@ -1764,8 +1788,18 @@ impl Model {
     fn association(&mut self, depth: u32) -> R<u32> {
         let op = match self.tag() {
             b"fbc:geneProductRef" => {
-                let s = self.sole_attr(b"fbc:geneProduct")?;
-                let s = self.sid(s)?;
+                let mut s = NONE;
+                for i in 0..self.x.attrs.len() {
+                    let a = self.x.attrs[i];
+                    if self.b(a.name) == b"fbc:geneProduct" {
+                        s = self.sid(a.val)?;
+                    } else {
+                        self.common(a, &mut OBJ.clone())?;
+                    }
+                }
+                if s == NONE {
+                    bail!();
+                }
                 self.no_info(b"fbc:geneProductRef")?;
                 return Ok(self.push(N_NAME, false, 0, s, 0));
             }
@@ -1773,7 +1807,10 @@ impl Model {
             b"fbc:or" => N_OR,
             _ => bail!(),
         };
-        if depth > 100 || self.x.empty || !self.x.attrs.is_empty() {
+        for i in 0..self.x.attrs.len() {
+            self.common(self.x.attrs[i], &mut OBJ.clone())?;
+        }
+        if depth > 100 || self.x.empty {
             bail!();
         }
         let (mut n, mut first, mut last) = (0u16, NONE, NONE);
@@ -1942,6 +1979,7 @@ impl Model {
                     b"groups:kind" => {
                         kind = matches!(self.b(a.val), b"classification" | b"partonomy" | b"collection");
                     }
+                    b"groups:name" => {}
                     _ => self.common(a, &mut o)?,
                 }
             }
@@ -1962,6 +2000,20 @@ impl Model {
     /// Checks references and what may change what.
     pub fn check_sbml(&mut self) -> R<()> {
         let l2 = self.sb.level == 2;
+        for &(c, mut o) in &self.sb.outside {
+            // They must be there, and not go round in circles.
+            let mut steps = 0;
+            while let Some(next) = self.sb.outside.iter().find(|x| x.0 == o) {
+                o = next.1;
+                steps += 1;
+                if o == c || steps > self.sb.outside.len() {
+                    bail!();
+                }
+            }
+            if o == c || self.syms[o as usize].qual != D_COMP {
+                bail!();
+            }
+        }
         const VOLUME: &[(&[u8], f64)] = &[(b"litre", 1.0), (b"metre", 3.0), (b"dimensionless", 1.0)];
         const SUBSTANCE: &[(&[u8], f64)] = &[
             (b"mole", 1.0),

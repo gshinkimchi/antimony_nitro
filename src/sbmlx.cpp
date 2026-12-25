@@ -1,4 +1,5 @@
 #include <cassert>
+#include <limits>
 #include <string>
 #include <vector>
 #include <map>
@@ -249,11 +250,12 @@ const string truncatedDistribToSBML(const string& formula)
 }
 
 //libSBML reads '(1/2)' as one rational number, even in 'exp(1/2)', and then has no arguments for 'exp'.
+// It also cannot read the rational numbers it writes if a part does not fit in an int.
 // A space after the parenthesis prevents that.
-static void separateRationalsFromFunctions(string& formula)
+static void separateBadRationals(string& formula)
 {
-  for (size_t open = formula.find('(', 1); open != string::npos; open = formula.find('(', open+1)) {
-    if (!isalnum((unsigned char)formula[open-1]) && formula[open-1] != '_') continue;
+  for (size_t open = formula.find('('); open != string::npos; open = formula.find('(', open+1)) {
+    bool bad = open > 0 && (isalnum((unsigned char)formula[open-1]) || formula[open-1] == '_');
     size_t at = open+1;
     char expected[] = {'/', ')'};
     bool rational = true;
@@ -262,9 +264,10 @@ static void separateRationalsFromFunctions(string& formula)
       size_t digits = at;
       while (at < formula.size() && isdigit((unsigned char)formula[at])) at++;
       rational = at > digits && at < formula.size() && formula[at] == expected[part];
+      bad = bad || atof(formula.c_str() + digits) > numeric_limits<int>::max();
       at++;
     }
-    if (rational) {
+    if (rational && bad) {
       formula.insert(open+1, " ");
     }
   }
@@ -274,7 +277,7 @@ ASTNode* parseStringToASTNode(const string& formula)
 {
   string newform = pythonToCBooleans(formula);
   newform = truncatedDistribToSBML(newform);
-  separateRationalsFromFunctions(newform);
+  separateBadRationals(newform);
   L3ParserSettings l3ps;
   l3ps.setParseCollapseMinus(true);
   l3ps.setParseLog(L3P_PARSE_LOG_AS_LN);
