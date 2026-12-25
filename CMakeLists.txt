@@ -391,6 +391,8 @@ file(GLOB LIBANTIMONY_SOURCES
     ${ANTIMONY_SRC_DIR}antimony_api_cpp.cpp
     ${ANTIMONY_SRC_DIR}Antimony.cpp
     ${ANTIMONY_SRC_DIR}antimony.tab.cpp
+    ${ANTIMONY_SRC_DIR}autolayout/libsbmlnetwork_autolayout.cpp
+    ${ANTIMONY_SRC_DIR}autolayout/libsbmlnetwork_fruchterman_reingold_algorithm.cpp
     ${ANTIMONY_SRC_DIR}annotated.cpp
     ${ANTIMONY_SRC_DIR}cellmlx.cpp
     ${ANTIMONY_SRC_DIR}constraint.cpp
@@ -415,6 +417,13 @@ file(GLOB LIBANTIMONY_SOURCES
     ${ANTIMONY_SRC_DIR}unitelement.cpp
     ${ANTIMONY_SRC_DIR}variable.cpp
     )
+if (NOT MSVC)
+    # Without this, GCC and Clang can't use vector instructions for square roots on most platforms.
+    SET_SOURCE_FILES_PROPERTIES(
+        ${ANTIMONY_SRC_DIR}autolayout/libsbmlnetwork_fruchterman_reingold_algorithm.cpp
+        PROPERTIES COMPILE_FLAGS "-fno-math-errno"
+    )
+endif()
 file(GLOB LIBANTIMONY_TRANSLATORS
     ${ANTIMONY_SRC_DIR}module-sbml.cpp
     ${ANTIMONY_SRC_DIR}module-cellml.cpp
