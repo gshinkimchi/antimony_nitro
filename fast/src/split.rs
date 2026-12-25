@@ -23,10 +23,15 @@ fn part() -> usize {
     PART.load(Ordering::Relaxed)
 }
 
-/// How many cores to use. More than these only wait for the others.
 fn cores() -> usize {
     static CORES: OnceLock<usize> = OnceLock::new();
-    *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1, |c| c.get()).min(12))
+    *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1, |c| c.get()))
+}
+
+/// How many cores to use for a text of `size` bytes. To start more threads
+/// takes longer than they save.
+fn team(size: usize) -> usize {
+    cores().min(if size < 2 << 20 { 6 } else { 10 })
 }
 
 /// Whether a text of `size` bytes is worth more than one core.
@@ -34,9 +39,9 @@ fn large(size: usize) -> bool {
     size >= 2 * part() && cores() > 1
 }
 
-/// Runs `work` for the numbers below `n` on several cores. What it gives is in
-/// the order of the numbers.
-pub fn each<T: Send>(n: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+/// Runs `work` for the numbers below `n` on several cores, for a text of `size`
+/// bytes. What it gives is in the order of the numbers.
+pub fn each<T: Send>(size: usize, n: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let next = AtomicUsize::new(0);
     let some = || {
         let mut done = Vec::new();
@@ -51,7 +56,7 @@ pub fn each<T: Send>(n: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let mut done = std::thread::scope(|s| {
         // If there is no thread to be had, this one does the work.
         let threads: Vec<_> =
-            (1..n.min(cores())).filter_map(|_| std::thread::Builder::new().spawn_scoped(s, some).ok()).collect();
+            (1..n.min(team(size))).filter_map(|_| std::thread::Builder::new().spawn_scoped(s, some).ok()).collect();
         let mut done = some();
         for t in threads {
             done.extend(t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)));
@@ -64,12 +69,17 @@ pub fn each<T: Send>(n: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
 
 /// Runs `work` with `n` other models, each on its own core, and gives them
 /// back with what it returned.
-fn workers(mut pool: Vec<Model>, n: usize, work: impl Fn(usize, &mut Model) -> bool + Sync) -> (Vec<Model>, Vec<bool>) {
+fn workers(
+    mut pool: Vec<Model>,
+    size: usize,
+    n: usize,
+    work: impl Fn(usize, &mut Model) -> bool + Sync,
+) -> (Vec<Model>, Vec<bool>) {
     if pool.len() < n {
         pool.resize_with(n, Model::default);
     }
     let slots: Vec<_> = pool[..n].iter_mut().map(Mutex::new).collect();
-    let good = each(n, |i| work(i, &mut slots[i].lock().unwrap()));
+    let good = each(size, n, |i| work(i, &mut slots[i].lock().unwrap()));
     for w in &mut pool {
         // It must not outlive the text.
         w.src = Text::default();
@@ -111,7 +121,7 @@ impl Model {
         }
         let pool = std::mem::take(&mut self.pool);
         let main = &*self;
-        let (pool, good) = workers(pool, starts.len(), |i, w| {
+        let (pool, good) = workers(pool, self.n, starts.len(), |i, w| {
             w.fork(main, starts[i]);
             w.read_part(at, starts.get(i + 1).copied()).is_ok()
         });
@@ -137,7 +147,7 @@ impl Model {
         }
         let pool = std::mem::take(&mut self.pool);
         let main = &*self;
-        let (mut pool, good) = workers(pool, starts.len(), |i, w| {
+        let (mut pool, good) = workers(pool, self.n, starts.len(), |i, w| {
             // SAFETY: `workers` takes it away again.
             w.src = unsafe { main.src.share() };
             w.n = main.n;
