@@ -50,6 +50,16 @@ python compare.py A B
 
 `WORKERS=8` makes the first three use more processes. The default is 4, to keep memory use low.
 
+Two builds, or a build and the official package, can also be compared without keeping their output. These scripts print a hash of everything that is returned for each model:
+
+```bash
+python every_change.py OUTDIR SEED MAX > LIST    # every single change to a few SBML files
+PYTHONPATH=PKG python everything.py OUT x < LIST # all outputs, warnings, errors and symbols; x: SBML, a: Antimony
+PYTHONPATH=PKG python tables.py > OUT            # every unit, number type, name and SBO term in every place
+```
+
+Run the last two with each package, and compare with `diff`.
+
 ## Other models
 
-With `MODELS=FOLDER` in the environment, `small.py`, `mutate.py` and `mutate_sbml.py` use the models in that folder instead of those in this repository. Two good sources are the SBML files of BioModels and the examples for each validation rule in the source code of libSBML (`src/sbml/**/test-data`).
+With `MODELS=FOLDER` in the environment, `small.py`, `mutate.py`, `mutate_sbml.py` and `every_change.py` use the models in that folder instead of those in this repository. Two good sources are the SBML files of BioModels and the examples for each validation rule in the source code of libSBML (`src/sbml/**/test-data`).

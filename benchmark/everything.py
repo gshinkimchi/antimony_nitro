@@ -17,7 +17,7 @@ def G(_):
         o.append((f,a,v)); return v if isinstance(v,(int,tuple,list)) else 0
     m=A.getMainModuleName(); q('getModuleNames'); o.append(m)
     n=lambda f,*a:min(q(f,*a) or 0,4)
-    for r in range(A.getNumSymbolsOfType.__code__.co_argcount*0+16):
+    for r in range(16):
         for f in ('getNumSymbolsOfType','getSymbolNamesOfType','getSymbolEquationsOfType','getSymbolAssignmentRulesOfType','getSymbolCompartmentsOfType','getSymbolDisplayNamesOfType','getSymbolInitialAssignmentsOfType','getSymbolRateRulesOfType'): q(f,m,r)
     for y in (A.getSymbolNamesOfType(m,0) or ())[:12]:
         for f in ('getCompartmentForSymbol','getSymbolHasValue','getSymbolSubstanceOnly','getTypeOfEquationForSymbol','getTypeOfSymbol'): q(f,m,y)

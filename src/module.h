@@ -104,6 +104,7 @@ private:
   //What CompleteSBMLMessages needs, if it still has work to do: the number of functions + 1, and a setting.
   size_t m_messagesPending;
   bool m_messagesDimensionless;
+  std::string m_messagesSBML; //What is still to be checked for messages, if anything changed since.
   // Name -> variable lookup for GetVariableFromSymbol.  Only filled for the
   // duration of CreateSBMLModel, when no variable can be renamed or removed.
   std::unordered_map<std::string, const Variable*> m_symbolIndex;
@@ -239,6 +240,7 @@ public:
   //Output for the API
   bool Finalize();
   void CompleteSBMLMessages();
+  void KeepSBMLForMessages(bool change = false);
   std::string GetSBMLInfo() {CompleteSBMLMessages(); return m_libsbml_info;};
   std::string GetSBMLWarnings() {CompleteSBMLMessages(); return m_libsbml_warnings;};
   bool CheckUndefined(const Formula* form);

@@ -1750,7 +1750,7 @@ void Registry::PrepareForChange(bool changesMessages)
 {
   for (size_t mod=0; mod<m_modules.size(); mod++) {
     if (changesMessages) {
-      m_modules[mod].CompleteSBMLMessages();
+      m_modules[mod].KeepSBMLForMessages(true);
     }
     if (m_modules[mod].GetModelIfCreated() != NULL) {
       m_modules[mod].GetSBML(true);
