@@ -5,6 +5,10 @@
 #include "sbmlnetwork/libsbmlnetwork_layout_helpers.h"
 #include "sbmlnetwork/features/user_data/libsbmlnetwork_user_data.h"
 #include "sbmlnetwork/features/defaults/libsbmlnetwork_defaults_layout.h"
+#include <functional>
+#include <future>
+#include <system_error>
+#include <thread>
 #include <algorithm>
 #include <climits>
 #include <cmath>
@@ -223,6 +227,48 @@ static double computeBlock(int size, double vx, double vy, const double* LAYOUT_
 
 // The order of the operations, and which of them share an expression, are the same as in
 // iterateOnObjects(), because both affect the rounding and so, in the end, the layout.
+namespace {
+// With fewer nodes, starting threads takes longer than it saves.
+const int MINIMUM_NODES_FOR_THREADS = 400;
+
+int numberOfThreads(int n) {
+#ifdef __EMSCRIPTEN__
+    return 1;
+#else
+    return n < MINIMUM_NODES_FOR_THREADS ? 1 : std::min(8, int(std::thread::hardware_concurrency()));
+#endif
+}
+
+// Sums the repulsion on nodes 'first' to 'last' from every other node. The sums are done in the same order as
+// in the loop over pairs of nodes, so that the results are the same to the last bit.
+// Returns false if two nodes are in the same place, which that loop has to handle.
+bool sumRepulsion(int first, int last, const std::vector<double>& x, const std::vector<double>& y, const std::vector<int>& group,
+                  const std::vector<std::vector<double> >& squaredFromEarlier, const std::vector<std::vector<double> >& squaredFromLater,
+                  std::vector<double>& dx, std::vector<double>& dy) {
+    const int n = int(x.size());
+    for (int v = first; v < last; v++) {
+        double sumX = 0.0, sumY = 0.0;
+        for (int side = 0; side < 2; side++) {
+            const double* squared = (side ? squaredFromLater : squaredFromEarlier)[group[v]].data();
+            const int end = side ? n : v;
+            for (int start = side ? v + 1 : 0; start < end; start += BLOCK_SIZE) {
+                const int size = std::min(end - start, BLOCK_SIZE);
+                double unitX[BLOCK_SIZE], unitY[BLOCK_SIZE], force[BLOCK_SIZE];
+                if (computeBlock(size, x[v], y[v], &x[start], &y[start], squared + start, unitX, unitY, force) < 0.000001)
+                    return false;
+                for (int i = 0; i < size; i++) {
+                    sumX = sumX + (unitX[i] * force[i]);
+                    sumY = sumY + (unitY[i] * force[i]);
+                }
+            }
+        }
+        dx[v] = sumX;
+        dy[v] = sumY;
+    }
+    return true;
+}
+}
+
 void FruchtermanReingoldAlgorithmBase::iterateOnArrays(int iterations) {
     const int n = int(_nodes.size());
     std::vector<double> x(n), y(n), dx(n), dy(n);
@@ -252,6 +298,17 @@ void FruchtermanReingoldAlgorithmBase::iterateOnArrays(int iterations) {
         }
     }
 
+    // The same numbers, for a node in group g and the nodes that come before it.
+    int threads = numberOfThreads(n);
+    std::vector<std::vector<double> > squaredFromEarlier;
+    if (threads > 1) {
+        squaredFromEarlier.assign(representatives.size(), std::vector<double>(n));
+        for (int g = 0; g < representatives.size(); g++) {
+            for (int u = 0; u < n; u++)
+                squaredFromEarlier[g][u] = squaredStiffness[group[u]][representatives[g]];
+        }
+    }
+
     struct Edge { int v; int u; double stiffness; };
     std::vector<Edge> edges;
     std::unordered_map<AutoLayoutObjectBase*, int> indices;
@@ -275,8 +332,28 @@ void FruchtermanReingoldAlgorithmBase::iterateOnArrays(int iterations) {
         std::fill(dx.begin(), dx.end(), 0.0);
         std::fill(dy.begin(), dy.end(), 0.0);
 
+        bool summed = false;
+        if (threads > 1) {
+            try {
+                std::vector<std::future<bool> > parts;
+                for (int t = 0; t < threads; t++)
+                    parts.push_back(std::async(std::launch::async, sumRepulsion, n * t / threads, n * (t + 1) / threads, std::cref(x), std::cref(y),
+                                               std::cref(group), std::cref(squaredFromEarlier), std::cref(squaredStiffness), std::ref(dx), std::ref(dy)));
+                summed = true;
+                for (int t = 0; t < threads; t++)
+                    summed = parts[t].get() && summed;
+            }
+            catch (const std::system_error&) {
+                threads = 1; // The system doesn't allow any (more) threads.
+            }
+            if (!summed) {
+                std::fill(dx.begin(), dx.end(), 0.0);
+                std::fill(dy.begin(), dy.end(), 0.0);
+            }
+        }
+
         // Fixed nodes collect displacements too, but nothing uses them.
-        for (int v = 0; v < n; v++) {
+        for (int v = 0; v < n && !summed; v++) {
             const double* squared = squaredStiffness[group[v]].data();
             // In blocks of nodes small enough that the processor can do the sums, which
             // have to be done in order, while it is still working on the divisions.

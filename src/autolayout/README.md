@@ -12,6 +12,9 @@ What is different from the original:
   virtual calls to libSBML objects for every pair of nodes. It does the same
   arithmetic in the same order, so given the same random numbers it produces
   the same layout, bit for bit.
+* Layouts with 400 or more nodes are computed on up to 8 processor cores. Each
+  node's forces are still added up in the original order, so the number of cores
+  doesn't change the result.
 * Nodes are looked up by id in a hash map, not by a linear search.
 * Random numbers come from a private generator with a fixed seed. The original
   called `srand(time(0))`, which gave a different layout on every run and also
