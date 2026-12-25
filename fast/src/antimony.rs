@@ -6,14 +6,22 @@ use crate::model::*;
 use crate::num::fmt_g;
 use crate::parse::Q_BIOL;
 use crate::sbml::{Info, Term};
+use crate::split;
 use crate::units::is_kind;
+use std::ops::Range;
 
 struct Writer<'a> {
     m: &'a Model,
     o: Vec<u8>,
     /// What lines begin with.
     indent: &'static str,
+    /// Where the title that was written last is.
+    title: Range<usize>,
 }
+
+/// Writes some of the items of a section. Its title comes before the first line
+/// that needs one.
+type Section<'a> = fn(&mut Writer<'a>, Range<usize>);
 
 macro_rules! put {
     ($w:expr, $($part:expr),*) => {{ $( $w.o.extend_from_slice($part.as_ref()); )* }};
@@ -29,7 +37,7 @@ struct Columns {
 pub fn write(m: &Model, out: Vec<u8>) -> Vec<u8> {
     // Antimony gives the model this name if it has none, and then no block.
     let indent = if m.b(m.id) == b"__main" { "" } else { "  " };
-    let mut w = Writer { m, o: out, indent };
+    let mut w = Writer { m, o: out, indent, title: 0..0 };
     w.model();
     w.o
 }
@@ -48,7 +56,7 @@ fn precedence(op: u8, n: u16) -> u8 {
     }
 }
 
-impl Writer<'_> {
+impl<'a> Writer<'a> {
     fn name(&mut self, v: u32) {
         let m = self.m;
         put!(self, m.var_name(v));
@@ -82,17 +90,23 @@ impl Writer<'_> {
         }
     }
 
-    /// The numbers of the variables for which `f` holds.
-    fn vars(&self, f: impl Fn(&Var) -> bool) -> impl Iterator<Item = (u32, Var)> {
-        let v: Vec<(u32, Var)> =
-            self.m.vars.iter().enumerate().filter(|(_, x)| f(x)).map(|(i, x)| (i as u32, *x)).collect();
-        v.into_iter()
+    /// The variables for which `f` holds.
+    fn vars(&self, f: impl Fn(&Var) -> bool + 'a) -> impl Iterator<Item = (u32, Var)> + 'a {
+        self.some_vars(0..self.m.vars.len(), f)
+    }
+
+    fn some_vars(&self, i: Range<usize>, f: impl Fn(&Var) -> bool + 'a) -> impl Iterator<Item = (u32, Var)> + 'a {
+        let from = i.start;
+        let m: &'a Model = self.m;
+        m.vars[i].iter().enumerate().filter(move |(_, x)| f(x)).map(move |(i, x)| ((from + i) as u32, *x))
     }
 
     fn title(&mut self, open: &mut bool, name: &str) {
         if !*open {
             *open = true;
+            let from = self.o.len();
             put!(self, b"\n", self.indent, b"// ", name, b":\n");
+            self.title = from..self.o.len();
         }
     }
 
@@ -117,18 +131,56 @@ impl Writer<'_> {
         if !self.indent.is_empty() {
             put!(self, b"model *", m.b(m.id), b"()\n");
         }
-        self.places();
-        self.rules();
-        self.reactions();
-        self.fbc_and_events();
-        self.values();
-        self.declarations();
-        self.units();
-        self.shown_names();
-        self.sbo_terms();
-        self.cv_terms();
-        self.history();
-        self.notes();
+        let vars = m.vars.len();
+        let sections: [(usize, Section); 18] = [
+            (0, Self::places),
+            (0, Self::rules),
+            (m.rxns.len(), Self::reactions),
+            (0, Self::interactions),
+            (0, Self::fbc_and_events),
+            (vars, Self::values::<0>),
+            (vars, Self::values::<1>),
+            (vars, Self::values::<2>),
+            (vars, Self::values::<3>),
+            (vars, Self::values::<4>),
+            (vars, Self::values::<5>),
+            (0, Self::declarations),
+            (0, Self::units),
+            (vars, Self::shown_names),
+            (vars, Self::sbo_terms),
+            (vars, Self::cv_terms),
+            (0, Self::about_model),
+            (vars, Self::notes),
+        ];
+        match split::sections(m.n, sections.iter().map(|s| s.0)) {
+            None => {
+                for (n, write) in sections {
+                    write(self, 0..n);
+                }
+            }
+            Some(parts) => {
+                let texts = split::each(parts.len(), |i| {
+                    let (section, items) = parts[i].clone();
+                    let mut w = Writer { m, o: Vec::new(), indent: self.indent, title: 0..0 };
+                    sections[section].1(&mut w, items);
+                    (section, w.o, w.title)
+                });
+                let mut titled = usize::MAX;
+                for (section, text, title) in texts {
+                    if title.is_empty() {
+                        put!(self, text);
+                        continue;
+                    }
+                    // Only the first in a section stays.
+                    put!(self, text[..title.start]);
+                    if titled != section {
+                        put!(self, text[title.clone()]);
+                    }
+                    put!(self, text[title.end..]);
+                    titled = section;
+                }
+            }
+        }
         if self.o.get(start) == Some(&b'\n') {
             // The line above the first title.
             self.o.remove(start);
@@ -142,7 +194,7 @@ impl Writer<'_> {
         }
     }
 
-    fn places(&mut self) {
+    fn places(&mut self, _: Range<usize>) {
         let mut open = false;
         for (kind, ty, subst) in [
             ("compartment", Ty::Comp, false),
@@ -167,7 +219,7 @@ impl Writer<'_> {
         }
     }
 
-    fn rules(&mut self) {
+    fn rules(&mut self, _: Range<usize>) {
         for (ft, name, sign) in [(FT::Assign, "Assignment Rules", " := "), (FT::Rate, "Rate Rules", "' = ")] {
             let mut open = false;
             for (v, x) in self.vars(|x| x.ft == ft) {
@@ -182,10 +234,10 @@ impl Writer<'_> {
         }
     }
 
-    fn reactions(&mut self) {
+    fn reactions(&mut self, items: Range<usize>) {
         let m = self.m;
         let mut open = false;
-        for r in &m.rxns {
+        for r in &m.rxns[items] {
             self.title(&mut open, "Reactions");
             put!(self, self.indent);
             self.name(r.var);
@@ -204,6 +256,10 @@ impl Writer<'_> {
             }
             put!(self, b";\n");
         }
+    }
+
+    fn interactions(&mut self, _: Range<usize>) {
+        let m = self.m;
         let mut open = false;
         for (v, x) in self.vars(|x| x.ty == Ty::Int) {
             self.title(&mut open, "Interactions");
@@ -249,7 +305,7 @@ impl Writer<'_> {
         }
     }
 
-    fn fbc_and_events(&mut self) {
+    fn fbc_and_events(&mut self, _: Range<usize>) {
         let m = self.m;
         if let Some((o, max)) = m.sb.objective {
             put!(self, b"\n", self.indent, b"// The objective function (for FBC analysis):\n", self.indent, m.sym_name(o.id));
@@ -320,7 +376,7 @@ impl Writer<'_> {
         self.end_columns(c);
     }
 
-    fn values(&mut self) {
+    fn values<const LIST: usize>(&mut self, items: Range<usize>) {
         const LISTS: [(&str, &[Ty], &str); 6] = [
             ("Species initializations", &[Ty::Spec], ""),
             ("Compartment initializations", &[Ty::Comp], ""),
@@ -329,29 +385,28 @@ impl Writer<'_> {
             ("Species charges", &[Ty::Charge], ".charge"),
             ("Gene product associated species", &[Ty::Gene], ".associatedSpecies"),
         ];
-        for (title, types, suffix) in LISTS {
-            let mut open = false;
-            for (v, x) in self.vars(|x| types.contains(&x.ty)) {
-                if x.ft != FT::Assign && (x.val.kind != FK::Empty || suffix.is_empty()) {
-                    self.title(&mut open, title);
-                    put!(self, self.indent);
-                    self.name(v);
-                    put!(self, suffix, b" = ");
-                    self.formula(&x.val);
-                    put!(self, b";\n");
-                }
-                if x.unit != NONE {
-                    put!(self, self.indent);
-                    self.name(v);
-                    put!(self, b" has ");
-                    self.name(x.unit);
-                    put!(self, b";\n");
-                }
+        let (title, types, suffix) = LISTS[LIST];
+        let mut open = false;
+        for (v, x) in self.some_vars(items, |x| types.contains(&x.ty)) {
+            if x.ft != FT::Assign && (x.val.kind != FK::Empty || suffix.is_empty()) {
+                self.title(&mut open, title);
+                put!(self, self.indent);
+                self.name(v);
+                put!(self, suffix, b" = ");
+                self.formula(&x.val);
+                put!(self, b";\n");
+            }
+            if x.unit != NONE {
+                put!(self, self.indent);
+                self.name(v);
+                put!(self, b" has ");
+                self.name(x.unit);
+                put!(self, b";\n");
             }
         }
     }
 
-    fn declarations(&mut self) {
+    fn declarations(&mut self, _: Range<usize>) {
         let mut open = false;
         for (kind, cn) in [("var", Cn::Var), ("const", Cn::Const)] {
             let mut c = Columns { kind, line: 0 };
@@ -363,7 +418,7 @@ impl Writer<'_> {
         }
     }
 
-    fn units(&mut self) {
+    fn units(&mut self, _: Range<usize>) {
         let m = self.m;
         let mut open = false;
         for (v, x) in self.vars(|x| x.ty == Ty::Unit) {
@@ -423,10 +478,10 @@ impl Writer<'_> {
 
     // ---- what is said about things ----
 
-    fn shown_names(&mut self) {
+    fn shown_names(&mut self, items: Range<usize>) {
         let m = self.m;
         let mut open = false;
-        for (v, x) in self.vars(|x| x.disp.len > 0) {
+        for (v, x) in self.some_vars(items, |x| x.disp.len > 0) {
             self.title(&mut open, "Display Names");
             put!(self, self.indent);
             self.name(v);
@@ -446,10 +501,11 @@ impl Writer<'_> {
         }
     }
 
-    fn sbo_terms(&mut self) {
+    fn sbo_terms(&mut self, items: Range<usize>) {
         let m = self.m;
         let mut open = false;
-        for (v, x) in m.vars.iter().enumerate() {
+        for v in items.clone() {
+            let x = &m.vars[v];
             let kl = if x.ty == Ty::Rxn { m.rxns[x.px as usize].sbo } else { 0 };
             for (sbo, of) in [(x.sbo, ".sboTerm = "), (kl, ".kineticLaw.sboTerm = ")] {
                 if sbo != 0 {
@@ -460,7 +516,7 @@ impl Writer<'_> {
                 }
             }
         }
-        if m.sbo != 0 {
+        if m.sbo != 0 && items.end == m.vars.len() {
             put!(self, b"\n", self.indent, b"model.sboTerm = ", m.sbo.to_string(), b"\n");
         }
     }
@@ -509,10 +565,10 @@ impl Writer<'_> {
         }
     }
 
-    fn cv_terms(&mut self) {
+    fn cv_terms(&mut self, items: Range<usize>) {
         let m = self.m;
         let mut open = false;
-        for v in 0..m.vars.len() {
+        for v in items {
             let i = m.sb.info_of[v];
             if i != NONE {
                 self.terms(self.info(i), &mut open, true, |w| w.full_name(v as u32));
@@ -527,12 +583,12 @@ impl Writer<'_> {
                 }
             }
         }
-        let mut open = false;
-        self.terms(self.info(m.sb.model.unwrap().info), &mut open, false, |w| put!(w, b"model"));
     }
 
-    fn history(&mut self) {
+    fn about_model(&mut self, _: Range<usize>) {
         let m = self.m;
+        let mut open = false;
+        self.terms(self.info(m.sb.model.unwrap().info), &mut open, false, |w| put!(w, b"model"));
         let h = match m.hists.first() {
             Some(h) => h,
             None => return,
@@ -554,14 +610,14 @@ impl Writer<'_> {
         }
     }
 
-    fn notes(&mut self) {
+    fn notes(&mut self, items: Range<usize>) {
         let m = self.m;
         let mut open = false;
         let html = self.info(m.sb.model.unwrap().info).html;
-        if html.len > 0 {
+        if html.len > 0 && items.start == 0 {
             self.note(html, &mut open, |w| put!(w, b"model"));
         }
-        for v in 0..m.vars.len() {
+        for v in items {
             let i = m.sb.info_of[v];
             if i != NONE {
                 self.note(self.info(i).html, &mut open, |w| w.full_name(v as u32));

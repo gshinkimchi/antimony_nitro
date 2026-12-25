@@ -10,6 +10,7 @@ use crate::bail;
 use crate::lex::*;
 use crate::model::*;
 use crate::sbml::*;
+use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Less than this is not worth a thread. Tests set it lower.
@@ -17,6 +18,50 @@ pub static PART: AtomicUsize = AtomicUsize::new(48 << 10);
 
 fn part() -> usize {
     PART.load(Ordering::Relaxed)
+}
+
+/// Runs `work` for the numbers below `n` on several cores. What it gives is in
+/// the order of the numbers.
+pub fn each<T: Send>(n: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let cores = std::thread::available_parallelism().map_or(1, |c| c.get());
+    let next = AtomicUsize::new(0);
+    let some = || {
+        let mut done = Vec::new();
+        loop {
+            let i = next.fetch_add(1, Ordering::Relaxed);
+            if i >= n {
+                return done;
+            }
+            done.push((i, work(i)));
+        }
+    };
+    let mut done = std::thread::scope(|s| {
+        // If there is no thread to be had, this one does the work.
+        let threads: Vec<_> =
+            (1..n.min(cores).min(8)).filter_map(|_| std::thread::Builder::new().spawn_scoped(s, some).ok()).collect();
+        let mut done = some();
+        for t in threads {
+            done.extend(t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)));
+        }
+        done
+    });
+    done.sort_unstable_by_key(|d| d.0);
+    done.into_iter().map(|d| d.1).collect()
+}
+
+/// The parts of sections that have so many items each: section, first item,
+/// and the one after the last. None if a file of `size` bytes is too small.
+pub fn sections(size: usize, items: impl Iterator<Item = usize>) -> Option<Vec<(usize, Range<usize>)>> {
+    if size < 2 * part() {
+        return None;
+    }
+    let some = (part() / 256).max(1);
+    let mut parts = Vec::new();
+    for (s, n) in items.enumerate() {
+        let count = (n / some).clamp(1, 32);
+        parts.extend((0..count).map(|i| (s, n * i / count..n * (i + 1) / count)));
+    }
+    Some(parts)
 }
 
 impl Model {
