@@ -741,19 +741,18 @@ LIB_EXTERN unsigned long getNumFiles()
 
 LIB_EXTERN bool revertTo(long index)
 {
-  if (g_fastpath.RevertTo(index)) return true;
+  g_fastpath.RevertTo(index);
   return !g_registry.RevertToModuleSet(index);
 }
 
 LIB_EXTERN void clearPreviousLoads()
 {
   g_fastpath.Clear();
-  if (g_fastpath.m_registryIsClear) {
+  if (RegistryAsIs().m_isClear) {
     RegistryAsIs().ClearModuleSets();
     return;
   }
   g_registry.ClearAll();
-  g_fastpath.m_registryIsClear = true;
 }
 
 LIB_EXTERN void addDirectory(const char* directory)

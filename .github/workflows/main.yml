@@ -134,7 +134,9 @@ jobs:
         shell: bash
         run: |
           cd ${RUNNER_WORKSPACE}
-          if [ "${{ matrix.platform.os_type }}" == 'macos' ]; then
+          if [ "${{ matrix.platform.os_name }}" == 'macos-15-intel' ]; then
+            echo "Homebrew has no ready-made packages for Intel Macs any more, and takes hours to build them."
+          elif [ "${{ matrix.platform.os_type }}" == 'macos' ]; then
             brew install ccache
           elif [ "${{ matrix.platform.os_type }}" == 'ubuntu' ]; then
             sudo apt-get update
@@ -174,7 +176,7 @@ jobs:
         run: |
           cd ${RUNNER_WORKSPACE}
           echo "CCACHE_DIR=${RUNNER_WORKSPACE}/.ccache" >> "${GITHUB_ENV}"
-          echo "COMPILER_LAUNCHER=ccache" >> "${GITHUB_ENV}"
+          echo "COMPILER_LAUNCHER=$(command -v ccache || true)" >> "${GITHUB_ENV}"
 
       - name: Cache ccache files on non-Windows
         if: matrix.platform.os_type != 'windows'

@@ -26,7 +26,9 @@ using namespace std;
 using namespace libsbml;
 
 Registry::Registry()
-  : m_oldinputs(),
+  : m_isClear(false),
+    m_parsedNothing(false),
+    m_oldinputs(),
     m_files(),
     m_directories(),
     m_variablenames(),
@@ -71,6 +73,8 @@ Registry::~Registry()
 
 void Registry::ClearModules()
 {
+  m_isClear = false; //Every load by the C++ code starts here.
+  m_parsedNothing = false;
   while (!SwitchToPreviousFile()) {}
   if (input) {
     //input->close(); //LS DEBUG
@@ -117,6 +121,7 @@ void Registry::ClearModuleSets()
   m_oldmodules.clear();
   m_oldmodulemaps.clear();
   m_olduserfunctions.clear();
+  m_oldparsednothing.clear();
   m_warnings.clear();
   m_error.clear();
 }
@@ -127,6 +132,7 @@ void Registry::ClearAll()
   FreeVariables();
   FreeFormulas();
   ClearModules();
+  m_isClear = true;
 }
 
 void Registry::AddDirectory(string directory)
@@ -1398,6 +1404,7 @@ size_t Registry::SaveModules()
     }
   }
   m_olduserfunctions.push_back(m_userfunctions);
+  m_oldparsednothing.push_back(m_parsedNothing);
   m_oldmodulemaps.push_back(m_modulemap);
   m_isfunction = false;
   return m_oldmodules.size();
@@ -1407,6 +1414,7 @@ size_t Registry::ReserveModuleSet()
 {
   m_oldmodules.resize(m_oldmodules.size()+1);
   m_olduserfunctions.resize(m_oldmodules.size());
+  m_oldparsednothing.resize(m_oldmodules.size());
   m_oldmodulemaps.resize(m_oldmodules.size());
   return m_oldmodules.size();
 }
@@ -1417,6 +1425,8 @@ void Registry::MoveSavedModulesTo(size_t handle)
   m_oldmodules.pop_back();
   m_olduserfunctions[handle-1].swap(m_olduserfunctions.back());
   m_olduserfunctions.pop_back();
+  m_oldparsednothing[handle-1] = m_oldparsednothing.back();
+  m_oldparsednothing.pop_back();
   m_oldmodulemaps[handle-1].swap(m_oldmodulemaps.back());
   m_oldmodulemaps.pop_back();
 }
@@ -1448,7 +1458,8 @@ bool Registry::RevertToModuleSet(long n)
   m_modulemap = m_oldmodulemaps[n-1];
   m_userfunctions = m_olduserfunctions[n-1];
   //These were finalized before they were saved.  Doing so again would change them:  conversion
-  // factors, for example, would be removed twice.
+  // factors, for example, would be removed twice.  Only its effect on an old error is the same:
+  if (m_oldparsednothing[n-1]) m_error.clear();
   m_userfunctionnames.clear();
   for (size_t uf=0; uf<m_userfunctions.size(); uf++) {
     m_userfunctionnames.push_back(m_userfunctions[uf].GetModuleName());

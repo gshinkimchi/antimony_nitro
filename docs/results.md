@@ -82,14 +82,15 @@ Yes, for everything that was tested, except for the errors of the original that 
 | SBML Test Suite, all versions of each case | about 33,000 | 0 |
 | Random models and random edits, both directions | about 300,000 | 0 |
 | Every SBO term, unit, type of number and kind of name, in every place (`benchmark/tables.py`) | about 52,000 | 0 |
+| Random sequences of calls: loads, errors, `revertTo`, `clearPreviousLoads`, settings and all other functions (`benchmark/sequences.py`) | 16,000 | 0 |
 
 One group was left out of the last column: for about 60 models, an output differed or a time limit was reached in the long run, but both packages gave the same when the model was loaded by itself.
 
 For another 1,538 models, the ways to load and save were compared too: files with other line ends, encodings or no final line end, and each of the settings.
 
-**The fast path against the C++ code of this fork.** The fast path must write the same bytes, or leave the model alone. More than 4 million models were tried, among them 800,000 with one systematic change to a real SBML file: an element moved, renamed or repeated, a namespace moved, an attribute with another value.
+**The fast path against the C++ code of this fork.** The fast path must write the same bytes, or leave the model alone. More than 4 million models were tried, among them 800,000 with one systematic change to a real SBML file: an element moved, renamed or repeated, a namespace moved, an attribute with another value. The 16,000 sequences of calls are the same too.
 
-These tests did find errors of this fork, and they are fixed. The most important ones: the fast path chose the wrong arrow for two SBO terms, accepted a model with an annotation that libSBML rejects, and the C++ code dropped the functions of some Level 2 models with wrong units. Each has a test now, or a row in the tables. More errors may still be found with models that are unlike all of these. In that case, please report them.
+These tests did find errors of this fork, and they are fixed. The most important ones: the fast path chose the wrong arrow for two SBO terms, accepted a model with an annotation that libSBML rejects, the C++ code dropped the functions of some Level 2 models with wrong units, and `clearPreviousLoads` kept a model that the C++ code had loaded since the previous call. Each has a test now, or a row in the tables. More errors may still be found with models that are unlike all of these. In that case, please report them.
 
 **Antimony's own tests** all pass, with and without the fast path.
 

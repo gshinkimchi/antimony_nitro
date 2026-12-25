@@ -760,3 +760,24 @@ TEST(AntimonyErrors, filesWithoutLineEnds)
   remove(filename);
   freeAll();
 }
+
+// Also if the C++ code loaded it, after the registry had been clear.
+TEST(AntimonyErrors, clearPreviousLoadsClearsTheModel)
+{
+  const char* models[] = {"a = 1", "a := 3; a = 4", "model foo()\n a = 3\n", "model f() a = 1; end; model g() X: f(); end", "function f(x) x + 1 end; a = f(1, 2)"};
+  for (int fast = 0; fast < 2; fast++) {
+    setRemoveFunctionDefinitions(fast == 1);
+    for (size_t m = 0; m < sizeof(models)/sizeof(models[0]); m++) {
+      clearPreviousLoads();
+      loadAntimonyString(models[m]);
+      clearPreviousLoads();
+      EXPECT_EQ(getNumModules(), 1) << models[m];
+      EXPECT_EQ(getNumUserFunctions(), 0) << models[m];
+      EXPECT_STREQ(getMainModuleName(), "__main") << models[m];
+      EXPECT_EQ(getNumSymbolsOfType("__main", allSymbols), 0) << models[m];
+      EXPECT_EQ(std::string(getAntimonyString(NULL)).find("a = "), std::string::npos) << models[m];
+    }
+  }
+  setRemoveFunctionDefinitions(false);
+  freeAll();
+}

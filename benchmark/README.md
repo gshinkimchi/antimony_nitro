@@ -56,9 +56,10 @@ Two builds, or a build and the official package, can also be compared without ke
 python every_change.py OUTDIR SEED MAX > LIST    # every single change to a few SBML files
 PYTHONPATH=PKG python everything.py OUT x < LIST # all outputs, warnings, errors and symbols; x: SBML, a: Antimony
 PYTHONPATH=PKG python tables.py > OUT            # every unit, number type, name and SBO term in every place
+PYTHONPATH=PKG python sequences.py OUT SEED 8000 # random sequences of calls of all functions
 ```
 
-Run the last two with each package, and compare with `diff`.
+Run the last three with each package, and compare with `diff`.
 
 ## Other models
 

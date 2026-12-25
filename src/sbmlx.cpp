@@ -287,6 +287,7 @@ ASTNode* parseStringToASTNode(const string& formula)
   if (rootnode == NULL) {
     char* l3err = SBML_getLastParseL3Error();
     g_registry.SetError(l3err);
+    if (*l3err == 0) g_registry.m_parsedNothing = true;
     free(l3err);
     return NULL;
   }
