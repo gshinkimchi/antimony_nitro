@@ -3,7 +3,8 @@
 `AssignmentCycles` is a copy of the validation rule with that name in
 [libSBML](https://github.com/sbmlteam/libsbml) (revision `b11dd8468`, LGPL
 2.1; see `COPYING.txt` and `LICENSE.txt`), changed to run faster. When Antimony
-is linked with a static libSBML, the linker uses it in place of the one there.
+is linked with a static libSBML, the linker uses it in place of the one there
+(`useThisAssignmentCycles` makes sure of that).
 With a shared libSBML it has no effect: everything works, but slower.
 
 The rule looks for reactions, rules and initial assignments that depend on each

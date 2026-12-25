@@ -32,3 +32,16 @@
    fun:_ZNSt8ios_base4InitC1Ev
    ...
 }
+
+# libSBML throws an exception for such a document, and doesn't free what it has
+# read. The pointer is lost inside libSBML, so Antimony can't free it either.
+{
+   libsbml-exception-while-reading-a-document
+   Memcheck:Leak
+   match-leak-kinds: definite,indirect
+   ...
+   fun:*SBMLReader*readInternal*
+   ...
+   fun:*stoichiometryMathWithWrongNamespace*TestBody*
+   ...
+}

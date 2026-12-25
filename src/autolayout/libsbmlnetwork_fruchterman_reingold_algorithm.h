@@ -172,6 +172,10 @@ protected:
     void setNodes(Model* model, Layout* layout);
 };
 
+// Does nothing.  A call to it makes the linker use the files in this directory: without one, some linkers
+// (such as GNU ld with static libraries) take the versions in the SBMLNetwork library instead.
+void useThisAutolayout();
+
 // The random numbers used by the automatic layout.  They don't affect, and aren't affected by, std::rand().
 void seedLayoutRandom();
 

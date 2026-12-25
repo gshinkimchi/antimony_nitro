@@ -96,7 +96,7 @@ using namespace libsbml;
 %type <inequality>      inequality
 %type <variable>        variable variablein varmaybein varmaybeis maybein unitdef
 %type <maxormin>        maxormin
-%type <stringlist>      stringlist
+%type <stringlist>      stringlist  %destructor { delete $$; } stringlist
 %type <variablelist>    variablelist
 %type <numlist>         numlist
 %type <word>            stringConstant
