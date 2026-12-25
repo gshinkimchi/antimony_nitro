@@ -242,7 +242,8 @@ pub struct Ann {
     pub model: (u32, u32),
     pub biol: (u32, u32),
     pub hist: u32,
-    /// Range of `html`, set by `finish`.
+    /// Number and range of `written`, set by `finish`.
+    pub part: u32,
     pub html: Str,
 }
 
@@ -316,14 +317,22 @@ impl std::ops::Deref for Text {
 }
 
 impl Text {
-    /// Takes a copy of `text`, followed by zeros.
-    fn set(&mut self, text: &[u8]) {
+    /// Takes a copy of `text`, followed by zeros. Gives whether it has other
+    /// characters than those of ASCII, and carriage returns.
+    fn set(&mut self, text: &[u8]) -> (bool, bool) {
         self.own.clear();
         self.own.reserve(text.len() + 64);
-        self.own.extend_from_slice(text);
+        let (mut all, mut cr) = (0, false);
+        // Each piece is looked at while it is in the cache.
+        for t in text.chunks(4096) {
+            self.own.extend_from_slice(t);
+            all |= t.iter().fold(0, |a, c| a | c);
+            cr |= t.iter().fold(false, |r, c| r | (*c == b'\r'));
+        }
         self.own.extend_from_slice(&[0; 64]);
         self.at = self.own.as_ptr();
         self.n = self.own.len();
+        (all > 127, cr)
     }
 
     /// # Safety
@@ -333,12 +342,33 @@ impl Text {
     }
 }
 
+/// Tokens of a part of the text.
+pub struct Lexed {
+    pub tokens: Vec<Tok>,
+    /// The symbols that its tokens name.
+    pub syms: Vec<u32>,
+    /// Where its texts begin in `Model::extra`.
+    pub extra: u32,
+}
+
+/// Tokens that were read ahead. The next is number `at` of the last part. What
+/// follows the parts is at `Model::pos`.
+#[derive(Default)]
+pub struct Ahead {
+    pub parts: Vec<Lexed>,
+    pub at: usize,
+    /// What a worker has read.
+    pub tokens: Vec<Tok>,
+}
+
 #[derive(Default)]
 pub struct Model {
     pub src: Text,
     pub n: usize,
     pub extra: Vec<u8>,
     pub html: Vec<u8>,
+    /// The notes for SBML, in several buffers.
+    pub written: Vec<Vec<u8>>,
     /// The name of the model, for C.
     pub c_name: Vec<u8>,
     pub pos: usize,
@@ -397,24 +427,30 @@ pub struct Model {
     pub md: Vec<u8>,
     /// Workers of `split`, kept for their buffers.
     pub pool: Vec<Model>,
+    pub ahead: Ahead,
 }
 
 impl Model {
-    /// Empties the model but keeps its buffers.
-    pub fn reset(&mut self, text: &[u8]) {
-        self.src.set(text);
+    /// Empties the model but keeps its buffers. Gives whether the text has
+    /// carriage returns.
+    pub fn reset(&mut self, text: &[u8]) -> R<bool> {
+        if text.len() > 1 << 30 {
+            bail!();
+        }
+        let (other, cr) = self.src.set(text);
+        if other && std::str::from_utf8(text).is_err() {
+            bail!();
+        }
         self.n = text.len();
         self.extra.clear();
         self.html.clear();
+        self.written.clear();
         self.pos = 0;
         self.ntok = 0;
         self.depth = 0;
-        if self.table.len() > 1024 || self.table.is_empty() {
-            self.table = vec![0; 256];
-        } else {
-            self.table.fill(0);
-        }
-        self.syms.clear();
+        self.clear_symbols();
+        self.ahead.parts.clear();
+        self.ahead.at = 0;
         self.nodes.clear();
         self.fvars.clear();
         self.unit_syms.clear();
@@ -447,6 +483,16 @@ impl Model {
         self.subst_units.clear();
         self.redirects.clear();
         self.canon.clear();
+        Ok(cr)
+    }
+
+    pub fn clear_symbols(&mut self) {
+        if self.table.len() > 1024 || self.table.is_empty() {
+            self.table = vec![0; 256];
+        } else {
+            self.table.fill(0);
+        }
+        self.syms.clear();
     }
 
     #[inline(always)]

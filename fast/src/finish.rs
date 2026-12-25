@@ -448,9 +448,9 @@ impl Model {
             }
             Ok((html, ends))
         };
-        let written = match split::sections(self.n, [groups.len()].into_iter()) {
+        let written = match split::ranges(self.n, groups.len()) {
             None => vec![write(&groups)],
-            Some(parts) => split::each(parts.len(), |i| write(&groups[parts[i].1.clone()])),
+            Some(parts) => split::each(parts.len(), |i| write(&groups[parts[i].clone()])),
         };
         let mut groups = groups.iter();
         for part in written {
@@ -458,10 +458,11 @@ impl Model {
             let mut from = 0;
             for to in ends {
                 let ann = groups.next().unwrap()[0].0 as usize;
-                self.anns[ann].html = Str { off: (self.html.len() + from) as u32, len: (to - from) as u32 };
+                self.anns[ann].part = self.written.len() as u32;
+                self.anns[ann].html = Str { off: from as u32, len: (to - from) as u32 };
                 from = to;
             }
-            self.html.extend_from_slice(&html);
+            self.written.push(html);
         }
         self.notes = notes;
         Ok(())

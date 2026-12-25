@@ -472,7 +472,7 @@ file(GLOB LIBANTIMONY_HEADERS
         ${ANTIMONY_SRC_DIR}variable.h
         )
 
-##### The Rust fast path from Antimony to SBML (see fast/README.md) #####
+##### The Rust fast path between Antimony and SBML (see fast/README.md) #####
 find_program(CARGO_EXECUTABLE cargo)
 if (CARGO_EXECUTABLE AND NOT CMAKE_CROSSCOMPILING AND NOT CMAKE_OSX_ARCHITECTURES)
     set(FAST_PATH_DEFAULT ON)
@@ -486,7 +486,7 @@ if (WITH_RUST_FAST_PATH)
     endif()
     set(FAST_PATH_DIR ${CMAKE_CURRENT_BINARY_DIR}/fast)
     set(FAST_PATH_LIBRARY ${FAST_PATH_DIR}/release/${CMAKE_STATIC_LIBRARY_PREFIX}antimony_fast${CMAKE_STATIC_LIBRARY_SUFFIX})
-    file(GLOB FAST_PATH_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/fast/Cargo.* ${CMAKE_CURRENT_SOURCE_DIR}/fast/src/*.rs)
+    file(GLOB FAST_PATH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/fast/Cargo.* ${CMAKE_CURRENT_SOURCE_DIR}/fast/src/*.rs)
     add_custom_command(
         OUTPUT ${FAST_PATH_LIBRARY}
         COMMAND ${CARGO_EXECUTABLE} build --release --lib --offline --target-dir ${FAST_PATH_DIR}
