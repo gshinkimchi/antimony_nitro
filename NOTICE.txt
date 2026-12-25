@@ -48,3 +48,8 @@ SBMLNetwork (the files in src/autolayout are modified copies of its automatic la
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
     SOFTWARE.
+
+libSBML (the files in src/libsbml_overrides are a modified copy of one of its validation rules; see src/libsbml_overrides/README.md)
+    Distributed under the GNU Lesser General Public License, version 2.1
+    https://github.com/sbmlteam/libsbml
+    The license is in src/libsbml_overrides/COPYING.txt and LICENSE.txt

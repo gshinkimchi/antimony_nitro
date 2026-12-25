@@ -9,6 +9,13 @@
 using namespace std;
 using namespace libsbml;
 
+//Setting a date formats it as text, which is too slow to do again for every object.
+static const Date& UnsetDate()
+{
+    static const Date unset(1000);
+    return unset;
+}
+
 Annotated::Annotated()
     : m_annotation()
     , m_metaid("")
@@ -16,12 +23,11 @@ Annotated::Annotated()
     , m_biol_quals()
     , m_notes()
     , m_notesHTML()
-    , m_created()
+    , m_created(UnsetDate())
     , m_modified()
     , m_history()
     , m_sboTerm(0)
 {
-    m_created.setYear(1000);
 }
 
 bool Annotated::TransferAnnotationToModel(Model* model)

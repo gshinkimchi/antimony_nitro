@@ -314,6 +314,10 @@ INCLUDE_DIRECTORIES(${INCLUDE_DIRECTORIES} ${SBMLNETWORK_INCLUDE_DIR} )
 # SBMLNETWORK uses stuff from the 'dl' library on some platforms.  CMake defines CMAKE_DL_LIBS if so.
 set(LIBANTIMONY_LIBS ${LIBANTIMONY_LIBS} ${CMAKE_DL_LIBS} )
 
+# The automatic layout uses threads.
+find_package(Threads REQUIRED)
+set(LIBANTIMONY_LIBS ${LIBANTIMONY_LIBS} Threads::Threads )
+
 message(STATUS "Antimony libs: ${LIBANTIMONY_LIBS}")
 
 if(WITH_PYTHON)
@@ -393,6 +397,7 @@ file(GLOB LIBANTIMONY_SOURCES
     ${ANTIMONY_SRC_DIR}antimony.tab.cpp
     ${ANTIMONY_SRC_DIR}autolayout/libsbmlnetwork_autolayout.cpp
     ${ANTIMONY_SRC_DIR}autolayout/libsbmlnetwork_fruchterman_reingold_algorithm.cpp
+    ${ANTIMONY_SRC_DIR}libsbml_overrides/AssignmentCycles.cpp
     ${ANTIMONY_SRC_DIR}annotated.cpp
     ${ANTIMONY_SRC_DIR}cellmlx.cpp
     ${ANTIMONY_SRC_DIR}constraint.cpp
