@@ -1373,6 +1373,10 @@ string Registry::GetNthModuleName(size_t n)
 size_t Registry::SaveModules()
 {
   m_oldmodules.push_back(m_modules);
+  //'RevertToModuleSet' re-finalizes, which recreates these; no need to keep them in memory.
+  for (size_t mod=0; mod<m_oldmodules.back().size(); mod++) {
+    m_oldmodules.back()[mod].DiscardSBML();
+  }
   m_olduserfunctions.push_back(m_userfunctions);
   m_oldmodulemaps.push_back(m_modulemap);
   m_isfunction = false;
@@ -1686,6 +1690,12 @@ bool Registry::GetWriteTimestampToSBML()
 
 void Registry::SetBareNumbersAreDimensionless(bool dimensionless)
 {
+  if (m_bareNumbersAreDimensionless != dimensionless) {
+    //Anything already translated used the old setting.
+    for (size_t mod=0; mod<m_modules.size(); mod++) {
+      m_modules[mod].DiscardSBML();
+    }
+  }
   m_bareNumbersAreDimensionless = dimensionless;
 }
 

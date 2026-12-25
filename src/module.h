@@ -5,6 +5,7 @@
 #include <vector>
 #include <set>
 #include <map>
+#include <unordered_map>
 
 #include <sbml/SBMLTypes.h>
 #include <sbml/packages/layout/sbml/Layout.h>
@@ -97,6 +98,12 @@ private:
 
   libsbml::SBMLNamespaces m_sbmlnamespaces;
   libsbml::SBMLDocument m_sbml;
+  // True if m_sbml was built for validation only, and still needs the (slow)
+  // automatic layout before it can be exported.
+  bool m_sbmlNeedsLayout;
+  // Name -> variable lookup for GetVariableFromSymbol.  Only filled for the
+  // duration of CreateSBMLModel, when no variable can be renamed or removed.
+  std::unordered_map<std::string, const Variable*> m_symbolIndex;
   std::string m_libsbml_info;
   std::string m_libsbml_warnings;
   bool m_hasFBC;
@@ -237,7 +244,7 @@ public:
 
   std::string ListSynchronizedVariables(std::string indent, std::set<size_t> alreadysynchronized) const;
   std::string ListAssignmentDifferencesFrom(const Module* origmod, std::string mname, std::string indent) const;
-  void  AddSubmodelsToDocument(libsbml::SBMLDocument* sbml);
+  void  AddSubmodelsToDocument(libsbml::SBMLDocument* sbml, bool layout);
   void  ReturnSubmodelsFromDocument(libsbml::SBMLDocument* sbml);
   bool  SynchronizeAssignments(libsbml::Model* sbmlmod, const Variable* var, const std::vector<const Variable*>& synchronized, const std::map<const Variable*, Variable>& syncmap);
   bool  SynchronizeRates(libsbml::Model* sbmlmod, const Variable* var, const std::vector<const Variable*>& synchronized, const std::map<const Variable*, Variable>& syncmap);
@@ -246,9 +253,13 @@ public:
   void  LoadSBML(libsbml::Model* sbml);
   void  fixFBCStrictIfNeeded(libsbml::SBMLDocument* doc);
   bool  ProcessSBMLErrorLog(libsbml::SBMLErrorLog* log, std::string& trueerrors);
-  const libsbml::SBMLDocument* GetSBML(bool comp);
+  // With layout=false, the returned document may lack final glyph positions:
+  // good enough to validate, but not to export.
+  const libsbml::SBMLDocument* GetSBML(bool comp, bool layout=true);
   libsbml::Model* GetModelIfCreated();
-  void  CreateSBMLModel(bool comp);
+  void  CreateSBMLModel(bool comp, bool layout=true);
+  libsbml::SBMLDocument* CreateCheckedRoundTrip(bool comp);
+  void  DiscardSBML(); //Forces the SBML to be recreated when next asked for.
   void  SetAssignmentFor(libsbml::Model* sbmlmod, const Variable* var, const std::map<const Variable*, Variable>& syncmap, bool comp, std::set<std::pair<std::string, const Variable*> > referencedVars);
   void  FindOrCreateLocalVersionOf(const Variable* var, libsbml::Model* sbmlmod);
   std::vector<const Variable*> GetSynchronizedVariablesFor(const Variable* var);

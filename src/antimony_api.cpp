@@ -11,6 +11,7 @@
 #include <sbml/xml/XMLOutputStream.h>
 #include <sbml/Model.h>
 #include <sbml/conversion/SBMLFunctionDefinitionConverter.h>
+#include <sbml/SBMLTransforms.h>
 
 #ifdef LIBSBML_HAS_PACKAGE_FBC
 #include <sbml/packages/fbc/util/FbcV1ToV2Converter.h>
@@ -311,9 +312,80 @@ LIB_EXTERN long loadAntimonyFile(const char* filename)
   return ParseFile(oldlocale);
 }
 
-void LoadSBML(SBMLDocument* doc)
+// SBMLFunctionDefinitionConverter validates the whole document, including its
+// units, before it does anything, and refuses to continue on any error (or on
+// ApplyCiMustBeUserFunction).  That validation can take longer than everything
+// else combined.  Returns true if the checks already done on 'doc' prove it
+// would pass:  the only checks we skipped were for units, and those can only be
+// warnings from L2V4 on.  Must be called before any errors are removed.
+static bool CanInlineFunctionsUnchecked(SBMLDocument* doc)
 {
-    if (g_registry.GetRemoveFunctionDefinitions()) {
+  bool unitsAreWarnings = doc->getLevel() > 2 || (doc->getLevel() == 2 && doc->getVersion() >= 4);
+  SBMLErrorLog* log = doc->getErrorLog();
+  return unitsAreWarnings
+    && log->getNumFailsWithSeverity(LIBSBML_SEV_ERROR) == 0
+    && log->getNumFailsWithSeverity(LIBSBML_SEV_FATAL) == 0
+    && !log->contains(ApplyCiMustBeUserFunction);
+}
+
+template <class T> static void InlineFunctionsIn(T* parent, const ListOfFunctionDefinitions* fns)
+{
+  if (parent != NULL && parent->isSetMath()) {
+    SBMLTransforms::replaceFD(const_cast<ASTNode*>(parent->getMath()), fns);
+  }
+}
+
+static void InlineFunctionsInStoichiometry(SpeciesReference* sr, const ListOfFunctionDefinitions* fns)
+{
+  if (sr->isSetStoichiometryMath()) {
+    InlineFunctionsIn(sr->getStoichiometryMath(), fns);
+  }
+}
+
+// The same transformation as SBMLFunctionDefinitionConverter, minus the validation.
+static void InlineFunctionDefinitions(Model* model)
+{
+  if (model == NULL || model->getNumFunctionDefinitions() == 0) return;
+  ListOfFunctionDefinitions* fns = model->getListOfFunctionDefinitions();
+  for (unsigned int i=0; i<model->getNumRules(); i++) {
+    InlineFunctionsIn(model->getRule(i), fns);
+  }
+  for (unsigned int i=0; i<model->getNumInitialAssignments(); i++) {
+    InlineFunctionsIn(model->getInitialAssignment(i), fns);
+  }
+  for (unsigned int i=0; i<model->getNumConstraints(); i++) {
+    InlineFunctionsIn(model->getConstraint(i), fns);
+  }
+  for (unsigned int i=0; i<model->getNumReactions(); i++) {
+    Reaction* rxn = model->getReaction(i);
+    if (rxn->isSetKineticLaw()) {
+      InlineFunctionsIn(rxn->getKineticLaw(), fns);
+    }
+    for (unsigned int j=0; j<rxn->getNumReactants(); j++) {
+      InlineFunctionsInStoichiometry(rxn->getReactant(j), fns);
+    }
+    for (unsigned int j=0; j<rxn->getNumProducts(); j++) {
+      InlineFunctionsInStoichiometry(rxn->getProduct(j), fns);
+    }
+  }
+  for (unsigned int i=0; i<model->getNumEvents(); i++) {
+    Event* event = model->getEvent(i);
+    if (event->isSetTrigger()) InlineFunctionsIn(event->getTrigger(), fns);
+    if (event->isSetDelay()) InlineFunctionsIn(event->getDelay(), fns);
+    if (event->isSetPriority()) InlineFunctionsIn(event->getPriority(), fns);
+    for (unsigned int j=0; j<event->getNumEventAssignments(); j++) {
+      InlineFunctionsIn(event->getEventAssignment(j), fns);
+    }
+  }
+  fns->clear(true);
+}
+
+void LoadSBML(SBMLDocument* doc, bool inlineUnchecked)
+{
+    if (g_registry.GetRemoveFunctionDefinitions() && inlineUnchecked) {
+        InlineFunctionDefinitions(doc->getModel());
+    }
+    else if (g_registry.GetRemoveFunctionDefinitions()) {
         SBMLConverter* converter = new SBMLFunctionDefinitionConverter();
         converter->setDocument(doc);
         int cret = converter->convert();
@@ -377,12 +449,13 @@ long CheckAndAddSBMLDoc(SBMLDocument* document)
   g_registry.ClearWarnings();
   document->setConsistencyChecks(LIBSBML_CAT_UNITS_CONSISTENCY, false);
   document->checkConsistency();
+  bool inlineUnchecked = CanInlineFunctionsUnchecked(document);
   removeBooleanErrors(document);
   removeSBOErrors(document);
   if (document->getErrorLog()->getNumFailsWithSeverity(2) > 0 || document->getErrorLog()->getNumFailsWithSeverity(3) > 0 ) {
     return -1;
   }
-  LoadSBML(document);
+  LoadSBML(document, inlineUnchecked);
 
   if (g_registry.FinalizeModules()) return -1;
   return static_cast<long>(g_registry.SaveModules());

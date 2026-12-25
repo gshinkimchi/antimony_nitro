@@ -58,6 +58,7 @@ Module::Module(string name)
     m_varmap(),
     m_sbmlnamespaces(m_sbmllevel, m_sbmlversion),
     m_sbml(&m_sbmlnamespaces),
+    m_sbmlNeedsLayout(false),
     m_libsbml_info(""),
     m_libsbml_warnings(""),
     m_hasFBC(false),
@@ -116,6 +117,7 @@ Module::Module(const Module& src, string newtopname, string modulename)
     m_varmap(), // useless--will reset with SetNewTopName, below.
     m_sbmlnamespaces(src.m_sbmlnamespaces),
     m_sbml(&m_sbmlnamespaces), //New because we're renaming everything.
+    m_sbmlNeedsLayout(false),
     m_libsbml_info(), //don't need this info for submodules--might be wrong anyway.
     m_libsbml_warnings(),
     m_hasFBC(src.m_hasFBC),
@@ -160,6 +162,7 @@ Module::Module(const Module& src)
     m_varmap(src.m_varmap),
     m_sbmlnamespaces(src.m_sbmlnamespaces),
     m_sbml(src.m_sbml),
+    m_sbmlNeedsLayout(src.m_sbmlNeedsLayout),
     m_libsbml_info(src.m_libsbml_info),
     m_libsbml_warnings(src.m_libsbml_warnings),
     m_hasFBC(src.m_hasFBC),
@@ -176,15 +179,6 @@ Module::Module(const Module& src)
     m_explicitDefaultCompartment(src.m_explicitDefaultCompartment),
     m_defaultCompartments(src.m_defaultCompartments)
 {
-  CompSBMLDocumentPlugin* compdoc = static_cast<CompSBMLDocumentPlugin*>(m_sbml.getPlugin("comp"));
-  SBMLDocument* doctest = compdoc->getSBMLDocument();
-  SBase* parenttest = compdoc->getParentSBMLObject();
-  if (doctest == NULL) {
-    cout << "SBML document not set, for unknown reason.";
-  }
-  if (parenttest == NULL) {
-    cout << "Parent of 'splugin' not found, for unknown reason.";
-  }
 }
 
 Module& Module::operator=(const Module& src)
@@ -208,6 +202,7 @@ Module& Module::operator=(const Module& src)
   m_varmap = src.m_varmap;
   m_sbmlnamespaces = src.m_sbmlnamespaces;
   m_sbml = src.m_sbml;
+  m_sbmlNeedsLayout = src.m_sbmlNeedsLayout;
   m_libsbml_info = src.m_libsbml_info;
   m_libsbml_warnings = src.m_libsbml_warnings;
   m_hasFBC = src.m_hasFBC;
@@ -216,14 +211,8 @@ Module& Module::operator=(const Module& src)
   m_autolayout = src.m_autolayout;
   m_layout = src.m_layout;
   CompSBMLDocumentPlugin* compdoc = static_cast<CompSBMLDocumentPlugin*>(m_sbml.getPlugin("comp"));
-  compdoc->setRequired(true);
-  SBMLDocument* doctest = compdoc->getSBMLDocument();
-  SBase* parenttest = compdoc->getParentSBMLObject();
-  if (doctest == NULL) {
-    cout << "SBML document not set, for unknown reason.";
-  }
-  if (parenttest == NULL) {
-    cout << "Parent of 'splugin' not found, for unknown reason.";
+  if (compdoc != NULL) { //It's only there if m_sbml is the hierarchical version.
+    compdoc->setRequired(true);
   }
 #ifndef NCELLML
   m_cellmlmodel = src.m_cellmlmodel;
@@ -1069,6 +1058,10 @@ const Variable* Module::GetVariable(const vector<string>& name) const
 
 const Variable* Module::GetVariableFromSymbol(string varname) const
 {
+  if (!m_symbolIndex.empty()) {
+    unordered_map<string, const Variable*>::const_iterator found = m_symbolIndex.find(varname);
+    return found == m_symbolIndex.end() ? NULL : found->second;
+  }
   for (size_t v=0; v<m_uniquevars.size(); v++) {
     if (varname == m_uniquevars[v]->GetNameDelimitedBy(g_registry.GetCC())) {
       return m_uniquevars[v];
@@ -1610,18 +1603,16 @@ bool Module::Finalize()
   //LS DEBUG:  The need for two SBMLDocuments is a hack; fix when libSBML is updated.
   if (m_variablename.empty()) {
     //Only test SBML on top-level modules.
-    const SBMLDocument* sbmldoc = GetSBML(true); //Use the comp version if possible.
-
-    stringstream stream;
-    SBMLWriter writer;
-    writer.writeSBML(sbmldoc, stream);
-    string newSBML = stream.str();
-    SBMLReader reader;
-    SBMLDocument* testdoc = reader.readSBMLFromString(newSBML);
-
-    //To get all errors, need to call both 'readSBMLFromString' and 'checkConsistency()'.
-    testdoc->setConsistencyChecks(LIBSBML_CAT_UNITS_CONSISTENCY, false);
-    testdoc->checkConsistency();
+    // Without submodels or ports, the hierarchical document says nothing the
+    // plain one doesn't, but costs an extra flattening and validation (which
+    // reports every warning a second time).  So check the plain version, and
+    // only build the hierarchical one for its more complete error messages.
+    bool hierarchical = !m_exportlist.empty() || GetNumVariablesOfType(subModules, true) > 0;
+    SBMLDocument* testdoc = CreateCheckedRoundTrip(hierarchical);
+    if (!hierarchical && testdoc->getNumErrors(LIBSBML_SEV_ERROR) + testdoc->getNumErrors(LIBSBML_SEV_FATAL) > 0) {
+      delete testdoc;
+      testdoc = CreateCheckedRoundTrip(true);
+    }
     if (testdoc->getNumErrors(LIBSBML_SEV_ERROR)) {
       fixFBCStrictIfNeeded(testdoc);
     }
@@ -1641,6 +1632,27 @@ bool Module::Finalize()
     delete testdoc;
   }
   return false;
+}
+
+void Module::DiscardSBML()
+{
+  SBMLDocument empty(&m_sbmlnamespaces);
+  m_sbml = empty;
+  m_sbmlNeedsLayout = false;
+}
+
+// Write our SBML, read it back, and validate it.  Reading it back is what finds
+// errors (missing attributes, bad syntax) that checkConsistency alone doesn't.
+SBMLDocument* Module::CreateCheckedRoundTrip(bool comp)
+{
+  stringstream stream;
+  SBMLWriter writer;
+  writer.writeSBML(GetSBML(comp, false), stream);
+  SBMLReader reader;
+  SBMLDocument* doc = reader.readSBMLFromString(stream.str());
+  doc->setConsistencyChecks(LIBSBML_CAT_UNITS_CONSISTENCY, false);
+  doc->checkConsistency();
+  return doc;
 }
 
 bool Module::ProcessSBMLErrorLog(SBMLErrorLog* log, string& trueerrors)

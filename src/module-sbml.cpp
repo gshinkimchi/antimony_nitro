@@ -503,7 +503,7 @@ bool Module::IsReplaced(const Rule* rule, const Model* parent)
   return false;
 }
 
-void Module::AddSubmodelsToDocument(SBMLDocument* sbml)
+void Module::AddSubmodelsToDocument(SBMLDocument* sbml, bool layout)
 {
   CompSBMLDocumentPlugin* compdoc = static_cast<CompSBMLDocumentPlugin*>(sbml->getPlugin("comp"));
 
@@ -511,10 +511,10 @@ void Module::AddSubmodelsToDocument(SBMLDocument* sbml)
   for (size_t sm=0; sm<numsubmods; sm++) {
     Module* submod = GetNthVariableOfType(subModules, sm, true)->GetModule();
     Module* origmod = g_registry.GetModule(submod->GetModuleName());
-    submod->AddSubmodelsToDocument(sbml);
+    submod->AddSubmodelsToDocument(sbml, layout);
     SBase* therealready = compdoc->getModel(origmod->GetModuleName());
     if (therealready == NULL) {
-      const SBMLDocument* subdoc = origmod->GetSBML(true);
+      const SBMLDocument* subdoc = origmod->GetSBML(true, layout);
       const ModelDefinition md(*(subdoc->getModel()));
       int rv = compdoc->addModelDefinition(&md);
     }
@@ -583,8 +583,9 @@ void FixPortReferencesIn(Model* sbmlmod)
   }
   List* elements = sbmlmod->getAllElements();
   vector<SBaseRef*> sBaseRefs;
-  for (unsigned int el=0; el<elements->getSize(); el++) {
-    SBase* element = static_cast<SBase*>(elements->get(el));
+  //'List' is a linked list:  use an iterator, because 'get(n)' walks from the start.
+  for (ListIterator iter = elements->begin(); iter != elements->end(); ++iter) {
+    SBase* element = static_cast<SBase*>(*iter);
     SBaseRef* sbr = static_cast<SBaseRef*>(element);
     switch (element->getTypeCode()) {
     case SBML_COMP_DELETION:
@@ -2012,13 +2013,13 @@ void Module::fixFBCStrictIfNeeded(SBMLDocument* doc)
     }
 }
 
-const SBMLDocument* Module::GetSBML(bool comp)
+const SBMLDocument* Module::GetSBML(bool comp, bool layout)
 {
   const Model* mod = m_sbml.getModel();
-  if (mod != NULL && mod->getId() == m_modulename && m_sbml.getPackageRequired("comp") == comp) {
+  if (mod != NULL && mod->getId() == m_modulename && m_sbml.getPackageRequired("comp") == comp && !(layout && m_sbmlNeedsLayout)) {
     return &m_sbml;
   }
-  CreateSBMLModel(comp);
+  CreateSBMLModel(comp, layout);
   return &m_sbml;
 }
 
@@ -2048,8 +2049,14 @@ static string GetSBMLUnitName(Variable* unitvar, const map<Variable*, string>& r
   return unitvar->GetNameOrBuiltin(cc);
 }
 
-void Module::CreateSBMLModel(bool comp)
+void Module::CreateSBMLModel(bool comp, bool layout)
 {
+  m_symbolIndex.clear();
+  for (size_t v=0; v<m_uniquevars.size(); v++) {
+    //'insert' keeps the first variable with a given name, like the linear search does.
+    m_symbolIndex.insert(make_pair(m_uniquevars[v]->GetNameDelimitedBy(g_registry.GetCC()), m_uniquevars[v]));
+  }
+  m_sbmlNeedsLayout = false;
   if (comp) {
     SBMLDocument newdoc(&m_sbmlnamespaces);
     m_sbml = newdoc;
@@ -2108,7 +2115,7 @@ void Module::CreateSBMLModel(bool comp)
   //Set of referenced variables, so that we can create replacedBy's to them if they are actually submodel variables.
   //Submodels!
   if (comp) {
-    AddSubmodelsToDocument(&m_sbml);
+    AddSubmodelsToDocument(&m_sbml, layout);
     for (size_t sm=0; sm<numsubmods; sm++) {
       Variable* submod = GetNthVariableOfType(subModules, sm, true);
       Module* module = submod->GetModule();
@@ -3089,45 +3096,49 @@ void Module::CreateSBMLModel(bool comp)
           }
       }
 
-      LIBSBMLNETWORK_CPP_NAMESPACE::autolayout(&m_sbml, m_autolayout.maxNumConnectedEdges);
-      if (m_layout.style == "escher") {
-        LIBSBMLNETWORK_CPP_NAMESPACE::setEscherStyleCustomFeatures(&m_sbml, 0);
-      }
+      m_sbmlNeedsLayout = !layout;
+      if (layout) {
+        LIBSBMLNETWORK_CPP_NAMESPACE::autolayout(&m_sbml, m_autolayout.maxNumConnectedEdges);
+        if (m_layout.style == "escher") {
+          LIBSBMLNETWORK_CPP_NAMESPACE::setEscherStyleCustomFeatures(&m_sbml, 0);
+        }
 
-      bool any_align = false;
-      if (m_layout.align_top.size()) {
-          LIBSBMLNETWORK_CPP_NAMESPACE::align(&m_sbml, m_layout.align_top, "top", false);
-          any_align = true;
-      }
-      if (m_layout.align_left.size()) {
-          LIBSBMLNETWORK_CPP_NAMESPACE::align(&m_sbml, m_layout.align_left, "left");
-          any_align = true;
-      }
-      if (m_layout.align_hCenter.size()) {
-          LIBSBMLNETWORK_CPP_NAMESPACE::align(&m_sbml, m_layout.align_hCenter, "hCenter");
-          any_align = true;
-      }
-      if (m_layout.align_vCenter.size()) {
-          LIBSBMLNETWORK_CPP_NAMESPACE::align(&m_sbml, m_layout.align_vCenter, "vCenter");
-          any_align = true;
-      }
-      if (m_layout.align_right.size()) {
-          LIBSBMLNETWORK_CPP_NAMESPACE::align(&m_sbml, m_layout.align_right, "right");
-          any_align = true;
-      }
-      if (m_layout.align_bottom.size()) {
-          LIBSBMLNETWORK_CPP_NAMESPACE::align(&m_sbml, m_layout.align_bottom, "bottom");
-          any_align = true;
-      }
-      if (m_layout.align_circular.size()) {
-          LIBSBMLNETWORK_CPP_NAMESPACE::align(&m_sbml, m_layout.align_circular, "circular");
-          any_align = true;
-      }
-      if (any_align) {
-          LIBSBMLNETWORK_CPP_NAMESPACE::autolayout(&m_sbml, m_autolayout.maxNumConnectedEdges);
+        bool any_align = false;
+        if (m_layout.align_top.size()) {
+            LIBSBMLNETWORK_CPP_NAMESPACE::align(&m_sbml, m_layout.align_top, "top", false);
+            any_align = true;
+        }
+        if (m_layout.align_left.size()) {
+            LIBSBMLNETWORK_CPP_NAMESPACE::align(&m_sbml, m_layout.align_left, "left");
+            any_align = true;
+        }
+        if (m_layout.align_hCenter.size()) {
+            LIBSBMLNETWORK_CPP_NAMESPACE::align(&m_sbml, m_layout.align_hCenter, "hCenter");
+            any_align = true;
+        }
+        if (m_layout.align_vCenter.size()) {
+            LIBSBMLNETWORK_CPP_NAMESPACE::align(&m_sbml, m_layout.align_vCenter, "vCenter");
+            any_align = true;
+        }
+        if (m_layout.align_right.size()) {
+            LIBSBMLNETWORK_CPP_NAMESPACE::align(&m_sbml, m_layout.align_right, "right");
+            any_align = true;
+        }
+        if (m_layout.align_bottom.size()) {
+            LIBSBMLNETWORK_CPP_NAMESPACE::align(&m_sbml, m_layout.align_bottom, "bottom");
+            any_align = true;
+        }
+        if (m_layout.align_circular.size()) {
+            LIBSBMLNETWORK_CPP_NAMESPACE::align(&m_sbml, m_layout.align_circular, "circular");
+            any_align = true;
+        }
+        if (any_align) {
+            LIBSBMLNETWORK_CPP_NAMESPACE::autolayout(&m_sbml, m_autolayout.maxNumConnectedEdges);
+        }
       }
       LIBSBMLNETWORK_CPP_NAMESPACE::freeUserData(&m_sbml);
   }
+  m_symbolIndex.clear();
 }
 
 void Module::SetAssignmentFor(Model* sbmlmod, const Variable* var, const map<const Variable*, Variable>& syncmap, bool comp, set<pair<string, const Variable*> > referencedVars)
