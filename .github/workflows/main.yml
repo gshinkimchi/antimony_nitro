@@ -605,7 +605,7 @@ jobs:
           - {package: manylinux_2_28, runner: ubuntu-latest, julia: "1.10"}
           - {package: manylinux_2_28, runner: ubuntu-latest, julia: "1"}
           - {package: windows-latest, runner: windows-latest, julia: "1"}
-          - {package: macos-14, runner: macos-14, julia: "1"}
+          - {package: macos-15, runner: macos-15, julia: "1"}
           - {package: macos-15-intel, runner: macos-15-intel, julia: "1"}
     steps:
       - name: Show the OS version
