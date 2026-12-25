@@ -1369,8 +1369,9 @@ bool Module::Finalize()
       case varFormulaUndef:
       case varCompartment:
         //Without a 'const', these are never constant if they have a rule.  (For a species, 'const' means something else.)
-        if (var->GetIsConst()) {
-          g_registry.AddWarning("In module '" + m_modulename + "', '" + var->GetNameDelimitedBy(".") + "' is declared to be 'const', but it has " + (ftype == formulaRATE ? "a rate rule" : "an assignment rule") + ", so it is not constant.  The 'const' was ignored.");
+        //Antimony itself makes a default compartment constant, which is SBO:0000410 unless that was changed.
+        if (var->GetIsConst() && var->GetSBOTerm() != 410 && var->GetName().back() != DEFAULTCOMP) {
+          g_registry.AddWarning("In module '" + m_modulename + "', '" + var->GetNameDelimitedBy(".") + "' is declared to be constant (with 'const' or '$'), but it has " + (ftype == formulaRATE ? "a rate rule" : "an assignment rule") + ", so it is not constant.  That declaration was ignored.");
         }
         break;
       default:

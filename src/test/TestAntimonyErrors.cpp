@@ -4,6 +4,8 @@
  * \author  Lucian Smith
  * ---------------------------------------------------------------------- -->*/
 
+#include <fstream>
+#include <cstdio>
 #include "libutil.h"
 #include "antimony_api.h"
 #include "sbml/SBMLTypes.h"
@@ -497,9 +499,11 @@ static string warningsFrom(const string& model)
 //Issue 189
 TEST(AntimonyErrors, const_with_rule_warns)
 {
-  EXPECT_EQ(warningsFrom("const x; x = 3; x' = 1"), "In module '__main', 'x' is declared to be 'const', but it has a rate rule, so it is not constant.  The 'const' was ignored.");
-  EXPECT_EQ(warningsFrom("x := 3 + y; y = 1; const x"), "In module '__main', 'x' is declared to be 'const', but it has an assignment rule, so it is not constant.  The 'const' was ignored.");
+  EXPECT_EQ(warningsFrom("const x; x = 3; x' = 1"), "In module '__main', 'x' is declared to be constant (with 'const' or '$'), but it has a rate rule, so it is not constant.  That declaration was ignored.");
+  EXPECT_EQ(warningsFrom("x := 3 + y; y = 1; const x"), "In module '__main', 'x' is declared to be constant (with 'const' or '$'), but it has an assignment rule, so it is not constant.  That declaration was ignored.");
   EXPECT_EQ(warningsFrom("var x; x = 3; x' = 1"), "");
+  EXPECT_EQ(warningsFrom("default_compartment := 2*time; S1 -> ; S1"), "");
+  EXPECT_EQ(warningsFrom("default_compartment := 2*time; default_compartment.sboTerm = 290"), "");
   EXPECT_EQ(warningsFrom("x = 3; x' = 1; const y; y = 2"), "");
   //For a species, 'const' means 'boundary', and a boundary species may change.
   EXPECT_EQ(warningsFrom("const species S; S = 3; S' = 1"), "");
@@ -696,5 +700,63 @@ TEST(AntimonyErrors, layoutWithDimensionlessNumbers)
   long loaded = loadAntimonyString("model.layout.width = 300; S1 -> S2; k*S1; k = 1;");
   setBareNumbersAreDimensionless(false);
   ASSERT_NE(loaded, -1) << getLastError();
+  freeAll();
+}
+
+static std::string l2v4Model(const std::string& units, const std::string& modifierSBO)
+{
+  const std::string math = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\">";
+  return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sbml xmlns=\"http://www.sbml.org/sbml/level2/version4\" level=\"2\" version=\"4\"><model id=\"m\">"
+    "<listOfFunctionDefinitions><functionDefinition id=\"f\">" + math + "<lambda><bvar><ci>x</ci></bvar><apply><times/><cn>2</cn><ci>x</ci></apply></lambda></math></functionDefinition></listOfFunctionDefinitions>"
+    "<listOfCompartments><compartment id=\"c\" size=\"1\"/></listOfCompartments>"
+    "<listOfSpecies><species id=\"A\" compartment=\"c\" initialConcentration=\"1\"/><species id=\"B\" compartment=\"c\" initialConcentration=\"1\"/></listOfSpecies>"
+    "<listOfParameters><parameter id=\"k\" value=\"1\" units=\"" + units + "\"/></listOfParameters>"
+    "<listOfReactions><reaction id=\"r\" reversible=\"false\"><listOfReactants><speciesReference species=\"A\"/></listOfReactants>"
+    "<listOfModifiers><modifierSpeciesReference species=\"B\" sboTerm=\"" + modifierSBO + "\"/></listOfModifiers>"
+    "<kineticLaw>" + math + "<apply><times/><ci>k</ci><ci>B</ci><apply><ci>f</ci><ci>A</ci></apply></apply></math></kineticLaw></reaction></listOfReactions></model></sbml>";
+}
+
+// libSBML doesn't put functions into the formulas that use them if a unit is an error, which it can be in Level 2.
+TEST(AntimonyErrors, functionsStayIfAUnitIsAnError)
+{
+  setRemoveFunctionDefinitions(true);
+  clearPreviousLoads();
+  ASSERT_NE(loadSBMLString(l2v4Model("second", "SBO:0000019").c_str()), -1) << getLastError();
+  EXPECT_EQ(std::string(getAntimonyString(NULL)).find("function f"), std::string::npos) << getAntimonyString(NULL);
+  ASSERT_NE(loadSBMLString(l2v4Model("nonsense", "SBO:0000019").c_str()), -1) << getLastError();
+  EXPECT_NE(std::string(getAntimonyString(NULL)).find("function f"), std::string::npos) << getAntimonyString(NULL);
+  setRemoveFunctionDefinitions(false);
+  freeAll();
+}
+
+TEST(AntimonyErrors, modifierArrows)
+{
+  setRemoveFunctionDefinitions(true);
+  const char* expected[][2] = { {"SBO:0000459", "B -o r;"}, {"SBO:0000535", "B -o r;"}, {"SBO:0000536", "B -( r;"}, {"SBO:0000537", "B -( r;"}, {"SBO:0000020", "B -| r;"} };
+  for (size_t e = 0; e < sizeof(expected)/sizeof(expected[0]); e++) {
+    clearPreviousLoads();
+    ASSERT_NE(loadSBMLString(l2v4Model("second", expected[e][0]).c_str()), -1) << getLastError();
+    EXPECT_NE(std::string(getAntimonyString(NULL)).find(expected[e][1]), std::string::npos) << expected[e][0] << getAntimonyString(NULL);
+  }
+  setRemoveFunctionDefinitions(false);
+  freeAll();
+}
+
+// Numbers at the very end of a file used to be read wrong, and '\r' as the only line end was an error.
+TEST(AntimonyErrors, filesWithoutLineEnds)
+{
+  const char* contents[][2] = { {"y = 2\nx = 1000", "x = 1000;"}, {"y = 2\nx = 1.", "x = 1;"}, {"y = 2\nx = 1e3", "x = 1000;"}, {"y = 2\nx = .5", "x = 0.5;"}, {"y = 2\rx = 7\r", "x = 7;"} };
+  const char* filename = "test_without_line_end.ant";
+  for (int fast = 0; fast < 2; fast++) {
+    setRemoveFunctionDefinitions(fast == 1);
+    for (size_t c = 0; c < sizeof(contents)/sizeof(contents[0]); c++) {
+      clearPreviousLoads();
+      ofstream(filename, ios::binary) << contents[c][0];
+      ASSERT_NE(loadAntimonyFile(filename), -1) << contents[c][0] << getLastError();
+      EXPECT_NE(std::string(getAntimonyString(NULL)).find(contents[c][1]), std::string::npos) << getAntimonyString(NULL);
+    }
+  }
+  setRemoveFunctionDefinitions(false);
+  remove(filename);
   freeAll();
 }
