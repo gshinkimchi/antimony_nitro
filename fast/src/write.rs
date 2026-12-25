@@ -5,6 +5,8 @@ use crate::model::*;
 use crate::notes::escape;
 use crate::num::fmt_g;
 use crate::parse::Q_BIOL;
+use crate::split;
+use std::ops::Range;
 
 const MODEL_QUALIFIERS: [&str; 5] = ["is", "isDescribedBy", "isDerivedFrom", "isInstanceOf", "hasInstance"];
 const BIOL_QUALIFIERS: [&str; 13] = [
@@ -39,6 +41,10 @@ fn yes(b: bool) -> &'static str {
     }
 }
 
+/// Writes some of the items of a section, and what is around them all with the
+/// first and the last.
+type Section<'a> = fn(&mut Writer<'a>, Range<usize>) -> R<()>;
+
 /// Writes the model. `header` names the versions of the libraries.
 pub fn write(m: &Model, header: &[u8], o: Vec<u8>) -> R<Vec<u8>> {
     let mut w = Writer { m, o };
@@ -46,7 +52,7 @@ pub fn write(m: &Model, header: &[u8], o: Vec<u8>) -> R<Vec<u8>> {
     Ok(w.o)
 }
 
-impl Writer<'_> {
+impl<'a> Writer<'a> {
     #[inline(always)]
     fn line(&mut self, depth: usize) {
         const PAD: [u8; 65] = {
@@ -82,17 +88,37 @@ impl Writer<'_> {
         let from = self.o.len();
         self.o.push(b'>');
         self.about(m.ann, None, 2)?;
-        self.functions()?;
-        self.unit_definitions()?;
-        self.compartments()?;
-        self.species()?;
-        self.parameters()?;
-        self.initial_assignments();
-        self.rules();
-        self.reactions()?;
-        self.events()?;
-        self.objectives();
-        self.gene_products();
+        let count = |t: Ty| m.by_type[t as usize].len();
+        let sections: [(usize, Section); 11] = [
+            (m.funcs.len(), Self::functions),
+            (0, Self::unit_definitions),
+            (0, Self::compartments),
+            (count(Ty::Spec), Self::species),
+            (count(Ty::Form) + count(Ty::Undef), Self::parameters),
+            (0, Self::initial_assignments),
+            (0, Self::rules),
+            (count(Ty::Rxn), Self::reactions),
+            (0, Self::events),
+            (0, Self::objectives),
+            (0, Self::gene_products),
+        ];
+        match split::sections(m.n, sections.iter().map(|s| s.0)) {
+            None => {
+                for (n, write) in sections {
+                    write(self, 0..n)?;
+                }
+            }
+            Some(parts) => {
+                let texts = split::each(parts.len(), |i| {
+                    let (section, items) = parts[i].clone();
+                    let mut w = Writer { m, o: Vec::new() };
+                    sections[section].1(&mut w, items).map(|_| w.o)
+                });
+                for t in texts {
+                    put!(self, t?);
+                }
+            }
+        }
         if self.o.len() == from + 1 {
             self.o.truncate(from);
             put!(self, b"/>\n</sbml>\n");
@@ -354,13 +380,15 @@ impl Writer<'_> {
 
     // ---- lists ----
 
-    fn functions(&mut self) -> R<()> {
+    fn functions(&mut self, items: Range<usize>) -> R<()> {
         let m = self.m;
         if m.funcs.is_empty() {
             return Ok(());
         }
-        put!(self, b"\n    <listOfFunctionDefinitions>");
-        for f in &m.funcs {
+        if items.start == 0 {
+            put!(self, b"\n    <listOfFunctionDefinitions>");
+        }
+        for f in &m.funcs[items.clone()] {
             let name = m.sym_name(f.sym);
             put!(self, b"\n      <functionDefinition");
             self.meta(name, f.ann, f.sbo);
@@ -386,11 +414,13 @@ impl Writer<'_> {
             self.line(4);
             put!(self, b"</math>\n      </functionDefinition>");
         }
-        put!(self, b"\n    </listOfFunctionDefinitions>");
+        if items.end == m.funcs.len() {
+            put!(self, b"\n    </listOfFunctionDefinitions>");
+        }
         Ok(())
     }
 
-    fn unit_definitions(&mut self) -> R<()> {
+    fn unit_definitions(&mut self, _: Range<usize>) -> R<()> {
         let m = self.m;
         if !m.canon.iter().any(Option::is_some) {
             return Ok(());
@@ -417,7 +447,7 @@ impl Writer<'_> {
         Ok(())
     }
 
-    fn compartments(&mut self) -> R<()> {
+    fn compartments(&mut self, _: Range<usize>) -> R<()> {
         let m = self.m;
         let list = &m.by_type[Ty::Comp as usize];
         if list.is_empty() && !m.need_default {
@@ -446,14 +476,17 @@ impl Writer<'_> {
         Ok(())
     }
 
-    fn species(&mut self) -> R<()> {
+    fn species(&mut self, items: Range<usize>) -> R<()> {
         let m = self.m;
         let list = &m.by_type[Ty::Spec as usize];
         if list.is_empty() {
             return Ok(());
         }
-        put!(self, b"\n    <listOfSpecies>");
-        for (i, v) in list.iter().enumerate() {
+        if items.start == 0 {
+            put!(self, b"\n    <listOfSpecies>");
+        }
+        for i in items.clone() {
+            let v = &list[i];
             let x = &m.vars[*v as usize];
             let name = m.var_name(*v);
             put!(self, b"\n      <species");
@@ -499,7 +532,9 @@ impl Writer<'_> {
             }
             self.close(b"species", x.ann, name)?;
         }
-        put!(self, b"\n    </listOfSpecies>");
+        if items.end == list.len() {
+            put!(self, b"\n    </listOfSpecies>");
+        }
         Ok(())
     }
 
@@ -512,14 +547,17 @@ impl Writer<'_> {
             && x.val.over == self.m.place(v)
     }
 
-    fn parameters(&mut self) -> R<()> {
+    fn parameters(&mut self, items: Range<usize>) -> R<()> {
         let m = self.m;
         let (known, unknown) = (&m.by_type[Ty::Form as usize], &m.by_type[Ty::Undef as usize]);
         if known.is_empty() && unknown.is_empty() && m.fbc.params.is_empty() {
             return Ok(());
         }
-        put!(self, b"\n    <listOfParameters>");
-        for (i, v) in known.iter().chain(unknown).enumerate() {
+        if items.start == 0 {
+            put!(self, b"\n    <listOfParameters>");
+        }
+        for i in items.clone() {
+            let v = if i < known.len() { &known[i] } else { &unknown[i - known.len()] };
             if i == known.len() {
                 self.flux_parameters();
             }
@@ -536,10 +574,12 @@ impl Writer<'_> {
             self.constant(x.is_const && x.ft == FT::Initial);
             self.close(b"parameter", x.ann, name)?;
         }
-        if unknown.is_empty() {
-            self.flux_parameters();
+        if items.end == known.len() + unknown.len() {
+            if unknown.is_empty() {
+                self.flux_parameters();
+            }
+            put!(self, b"\n    </listOfParameters>");
         }
-        put!(self, b"\n    </listOfParameters>");
         Ok(())
     }
 
@@ -559,7 +599,7 @@ impl Writer<'_> {
         }
     }
 
-    fn initial_assignments(&mut self) {
+    fn initial_assignments(&mut self, _: Range<usize>) -> R<()> {
         let mut open = false;
         self.each_ruled(|w, v| {
             let x = &w.m.vars[v as usize];
@@ -577,9 +617,10 @@ impl Writer<'_> {
         if open {
             put!(self, b"\n    </listOfInitialAssignments>");
         }
+        Ok(())
     }
 
-    fn rules(&mut self) {
+    fn rules(&mut self, _: Range<usize>) -> R<()> {
         let mut open = false;
         self.each_ruled(|w, v| {
             let x = &w.m.vars[v as usize];
@@ -599,16 +640,19 @@ impl Writer<'_> {
         if open {
             put!(self, b"\n    </listOfRules>");
         }
+        Ok(())
     }
 
-    fn reactions(&mut self) -> R<()> {
+    fn reactions(&mut self, items: Range<usize>) -> R<()> {
         let m = self.m;
         let list = &m.by_type[Ty::Rxn as usize];
         if list.is_empty() {
             return Ok(());
         }
-        put!(self, b"\n    <listOfReactions>");
-        for v in list {
+        if items.start == 0 {
+            put!(self, b"\n    <listOfReactions>");
+        }
+        for v in &list[items.clone()] {
             let x = &m.vars[*v as usize];
             let r = &m.rxns[x.px as usize];
             let name = m.var_name(*v);
@@ -662,7 +706,9 @@ impl Writer<'_> {
                 put!(self, b"\n      </reaction>");
             }
         }
-        put!(self, b"\n    </listOfReactions>");
+        if items.end == list.len() {
+            put!(self, b"\n    </listOfReactions>");
+        }
         Ok(())
     }
 
@@ -729,7 +775,7 @@ impl Writer<'_> {
         put!(self, b" species=\"", m.var_name(sp), b"\"/>");
     }
 
-    fn events(&mut self) -> R<()> {
+    fn events(&mut self, _: Range<usize>) -> R<()> {
         let m = self.m;
         let list = &m.by_type[Ty::Evt as usize];
         if list.is_empty() {
@@ -801,10 +847,10 @@ impl Writer<'_> {
         put!(self, b"</", tag);
     }
 
-    fn objectives(&mut self) {
+    fn objectives(&mut self, _: Range<usize>) -> R<()> {
         let m = self.m;
         if m.fbc.objective == NONE {
-            return;
+            return Ok(());
         }
         let id = m.var_name(m.fbc.objective);
         put!(self, b"\n    <fbc:listOfObjectives fbc:activeObjective=\"", id, b"\">\n      <fbc:objective fbc:id=\"", id,
@@ -818,13 +864,14 @@ impl Writer<'_> {
             }
         }
         put!(self, b"\n        </fbc:listOfFluxObjectives>\n      </fbc:objective>\n    </fbc:listOfObjectives>");
+        Ok(())
     }
 
-    fn gene_products(&mut self) {
+    fn gene_products(&mut self, _: Range<usize>) -> R<()> {
         let m = self.m;
         let list = &m.by_type[Ty::Gene as usize];
         if list.is_empty() {
-            return;
+            return Ok(());
         }
         put!(self, b"\n    <fbc:listOfGeneProducts>");
         for v in list {
@@ -845,6 +892,7 @@ impl Writer<'_> {
             put!(self, b"/>");
         }
         put!(self, b"\n    </fbc:listOfGeneProducts>");
+        Ok(())
     }
 
     // ---- MathML ----
