@@ -15,6 +15,10 @@
 #include "stringx.h"
 #include "sbmlx.h"
 #include "typex.h"
+#include "fastpath.h"
+
+//See antimony_api.cpp
+#define g_registry RegistryWithModules()
 
 using namespace std;
 

@@ -1,0 +1,127 @@
+//! From Antimony text to SBML without going through libSBML.
+//!
+//! `Model::load` reads a model and `Model::sbml` writes it. Both give up on
+//! anything that they are not sure to treat exactly as libAntimony does, and
+//! the caller then falls back to the C++ implementation.
+
+pub mod finish;
+pub mod formula;
+pub mod lex;
+pub mod model;
+pub mod notes;
+pub mod num;
+pub mod parse;
+pub mod units;
+pub mod write;
+
+pub use model::{Model, R};
+
+impl Model {
+    pub fn load(&mut self, text: &[u8]) -> R<()> {
+        if text.len() > 1 << 30 || std::str::from_utf8(text).is_err() {
+            bail!();
+        }
+        self.reset(text);
+        self.parse()?;
+        self.finish()?;
+        self.c_name = [self.b(self.id), b"\0"].concat();
+        Ok(())
+    }
+
+    pub fn sbml(&self, header: &[u8], buffer: Vec<u8>) -> R<Vec<u8>> {
+        write::write(self, header, buffer)
+    }
+}
+
+/// The interface that `src/fastpath.cpp` uses.
+mod ffi {
+    use crate::Model;
+    use std::alloc::{GlobalAlloc, Layout};
+    use std::ffi::c_void;
+    use std::slice::from_raw_parts;
+
+    extern "C" {
+        fn malloc(n: usize) -> *mut c_void;
+        fn realloc(p: *mut c_void, n: usize) -> *mut c_void;
+        fn free(p: *mut c_void);
+    }
+
+    /// The allocator of C, so that C can free what `antimony_fast_sbml` gives.
+    struct Malloc;
+
+    #[global_allocator]
+    static MALLOC: Malloc = Malloc;
+
+    // SAFETY: nothing in this crate needs more than the 16 bytes of alignment
+    // (8 on 32-bit systems) that `malloc` promises; null is given otherwise.
+    unsafe impl GlobalAlloc for Malloc {
+        unsafe fn alloc(&self, l: Layout) -> *mut u8 {
+            if l.align() > 2 * size_of::<usize>() {
+                return std::ptr::null_mut();
+            }
+            malloc(l.size()).cast()
+        }
+
+        unsafe fn dealloc(&self, p: *mut u8, _: Layout) {
+            free(p.cast())
+        }
+
+        unsafe fn realloc(&self, p: *mut u8, _: Layout, n: usize) -> *mut u8 {
+            realloc(p.cast(), n).cast()
+        }
+    }
+
+    #[no_mangle]
+    pub extern "C" fn antimony_fast_new() -> *mut Model {
+        Box::into_raw(Box::default())
+    }
+
+    /// # Safety
+    /// `model` comes from `antimony_fast_new` and is not used again.
+    #[no_mangle]
+    pub unsafe extern "C" fn antimony_fast_free(model: *mut Model) {
+        drop(Box::from_raw(model))
+    }
+
+    /// # Safety
+    /// As in C: valid pointers, and `n` readable bytes at `text`.
+    #[no_mangle]
+    pub unsafe extern "C" fn antimony_fast_load(model: *mut Model, text: *const u8, n: usize) -> bool {
+        (*model).load(from_raw_parts(text, n)).is_ok()
+    }
+
+    /// # Safety
+    /// As in C. What it gives is valid until the next load.
+    #[no_mangle]
+    pub unsafe extern "C" fn antimony_fast_text(model: *const Model, n: *mut usize) -> *const u8 {
+        let m = &*model;
+        *n = m.n;
+        m.src.as_ptr()
+    }
+
+    /// The name of the model, ended by a zero.
+    ///
+    /// # Safety
+    /// As in C. What it gives is valid until the next load.
+    #[no_mangle]
+    pub unsafe extern "C" fn antimony_fast_name(model: *const Model) -> *const u8 {
+        (*model).c_name.as_ptr()
+    }
+
+    /// The SBML of the model, which the caller must `free`; null if only the
+    /// C++ code can write it.
+    ///
+    /// # Safety
+    /// As in C.
+    #[no_mangle]
+    pub unsafe extern "C" fn antimony_fast_sbml(model: *const Model, header: *const u8, n: usize) -> *mut u8 {
+        let m = &*model;
+        match m.sbml(from_raw_parts(header, n), Vec::with_capacity(4 * m.n + 4096)) {
+            Ok(mut out) => {
+                out.push(0);
+                std::mem::ManuallyDrop::new(out).as_mut_ptr()
+            }
+            Err(_) => std::ptr::null_mut(),
+        }
+    }
+}

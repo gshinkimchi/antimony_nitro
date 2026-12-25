@@ -1,0 +1,488 @@
+//! Notes: Markdown to XHTML the way maddy does it inside libSBML, written
+//! with the line breaks and indentation of libSBML's XML writer.
+
+use crate::bail;
+use crate::model::*;
+
+/// Escapes text as libSBML does: an `&` that already starts an entity stays.
+pub fn escape(b: &[u8], out: &mut Vec<u8>) {
+    let mut from = 0;
+    for (i, c) in b.iter().enumerate() {
+        let e: &[u8] = match c {
+            b'&' if starts_entity(&b[i..]) => continue,
+            b'&' => b"&amp;",
+            b'\'' => b"&apos;",
+            b'<' => b"&lt;",
+            b'>' => b"&gt;",
+            b'"' => b"&quot;",
+            _ => continue,
+        };
+        out.extend_from_slice(&b[from..i]);
+        out.extend_from_slice(e);
+        from = i + 1;
+    }
+    out.extend_from_slice(&b[from..]);
+}
+
+fn starts_entity(b: &[u8]) -> bool {
+    for e in [&b"&amp;"[..], b"&apos;", b"&lt;", b"&gt;", b"&quot;"] {
+        if b.starts_with(e) {
+            return true;
+        }
+    }
+    if b.len() > 3 && b[1] == b'#' {
+        let (hex, d) = if b[2] == b'x' { (true, &b[3..]) } else { (false, &b[2..]) };
+        let n = d.iter().take_while(|c| if hex { c.is_ascii_hexdigit() } else { c.is_ascii_digit() }).count();
+        return n > 0 && d.get(n) == Some(&b';');
+    }
+    false
+}
+
+fn replace(b: &[u8], what: &[u8], with: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(b.len() + 16);
+    let mut i = 0;
+    while i < b.len() {
+        if b[i..].starts_with(what) {
+            out.extend_from_slice(with);
+            i += what.len();
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
+/// `trimAndRemoveDoubleSpaces`
+fn tidy(b: &[u8]) -> Vec<u8> {
+    let space = |c: &u8| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
+    let from = b.iter().position(|c| !space(c)).unwrap_or(b.len());
+    let to = b.iter().rposition(|c| !space(c)).map_or(from, |i| i + 1);
+    let mut out = Vec::with_capacity(to - from);
+    for c in &b[from..to] {
+        if *c != b' ' || out.last() != Some(&b' ') {
+            out.push(*c);
+        }
+    }
+    replace(&out, b"```", b"")
+}
+
+/// `[text](url "title")`, from the `[` on: text, url, title and total length.
+type Link = ((usize, usize), (usize, usize), Option<(usize, usize)>, usize);
+
+fn link(b: &[u8], titled: bool) -> Option<Link> {
+    let skip = |mut i: usize| {
+        while b.get(i) == Some(&b' ') {
+            i += 1;
+        }
+        i
+    };
+    let end = b.iter().position(|c| *c == b']')?;
+    if b.get(end + 1) != Some(&b'(') {
+        return None;
+    }
+    let from = skip(end + 2);
+    let mut to = from;
+    while to < b.len() && !matches!(b[to], b')' | b' ' | b'"') {
+        to += 1;
+    }
+    let mut i = skip(to);
+    let mut title = None;
+    if titled {
+        if b.get(i) != Some(&b'"') {
+            return None;
+        }
+        let e = i + 1 + b[i + 1..].iter().position(|c| *c == b'"')?;
+        title = Some((i + 1, e));
+        i = skip(e + 1);
+    }
+    if b.get(i) != Some(&b')') {
+        return None;
+    }
+    Some(((1, end), (from, to), title, i + 1))
+}
+
+fn links(b: Vec<u8>, titled: bool) -> Vec<u8> {
+    if !b.contains(&b'[') {
+        return b;
+    }
+    let mut out = Vec::with_capacity(b.len() + 32);
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'[' {
+            let s = &b[i..];
+            if let Some((t, u, title, n)) = link(s, titled) {
+                out.extend_from_slice(b"<a href=\"");
+                out.extend_from_slice(&s[u.0..u.1]);
+                if let Some(q) = title {
+                    out.extend_from_slice(b"\" title=\"");
+                    out.extend_from_slice(&s[q.0..q.1]);
+                }
+                out.extend_from_slice(b"\">");
+                out.extend_from_slice(&s[t.0..t.1]);
+                out.extend_from_slice(b"</a>");
+                i += n;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    out
+}
+
+/// `\*\*(?!\s)(.*?[^\s])\*\*`
+fn strong(b: Vec<u8>) -> Vec<u8> {
+    let find = |from: usize| (from..b.len().saturating_sub(1)).find(|i| b[*i] == b'*' && b[*i + 1] == b'*');
+    let space = |c: u8| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
+    let mut out = Vec::with_capacity(b.len() + 32);
+    let mut i = 0;
+    while let Some(s) = find(i) {
+        let text = s + 2;
+        let mut end = None;
+        if text < b.len() && !space(b[text]) {
+            let mut from = text + 1;
+            while let Some(e) = find(from) {
+                if !space(b[e - 1]) {
+                    end = Some(e);
+                    break;
+                }
+                from = e + 1;
+            }
+        }
+        match end {
+            Some(e) => {
+                out.extend_from_slice(&b[i..s]);
+                out.extend_from_slice(b"<strong>");
+                out.extend_from_slice(&b[text..e]);
+                out.extend_from_slice(b"</strong>");
+                i = e + 2;
+            }
+            None => {
+                out.extend_from_slice(&b[i..s + 1]);
+                i = s + 1;
+            }
+        }
+    }
+    out.extend_from_slice(&b[i..]);
+    out
+}
+
+/// `\*([^\*]*)\*`
+fn italic(b: Vec<u8>) -> Vec<u8> {
+    let mut out = Vec::with_capacity(b.len() + 16);
+    let mut i = 0;
+    while let Some(s) = b[i..].iter().position(|c| *c == b'*') {
+        let s = i + s;
+        let Some(e) = b[s + 1..].iter().position(|c| *c == b'*') else { break };
+        let e = s + 1 + e;
+        out.extend_from_slice(&b[i..s]);
+        out.extend_from_slice(b"<i>");
+        out.extend_from_slice(&b[s + 1..e]);
+        out.extend_from_slice(b"</i>");
+        i = e + 1;
+    }
+    out.extend_from_slice(&b[i..]);
+    out
+}
+
+/// Whether `_text_` could be emphasis: an underscore that opens and a later
+/// one that closes a word.
+fn emphasis(b: &[u8]) -> bool {
+    let word = |c: Option<&u8>| c.is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_');
+    let mut open = false;
+    for (i, c) in b.iter().enumerate() {
+        if *c == b'_' {
+            if open && !word(b.get(i + 1)) {
+                return true;
+            }
+            if i == 0 || !word(b.get(i - 1)) {
+                open = true;
+            }
+        }
+    }
+    false
+}
+
+fn inline(line: &[u8]) -> R<Vec<u8>> {
+    if line.contains(&b'`') || line.windows(2).any(|w| w == b"![" || w == b"~~") {
+        bail!();
+    }
+    let mut l = links(line.to_vec(), true);
+    l = links(l, false);
+    if emphasis(&l) {
+        bail!();
+    }
+    if l.contains(&b'*') {
+        l = italic(strong(l));
+    }
+    Ok(l)
+}
+
+/// Replays libSBML's XML writer, whose indentation depends on what came last.
+struct Xml<'a> {
+    out: &'a mut Vec<u8>,
+    indent: usize,
+    in_start: bool,
+    in_text: bool,
+    skip: bool,
+    /// Per open element: whether it has text of its own.
+    open: Vec<(Vec<u8>, bool)>,
+}
+
+impl Xml<'_> {
+    fn new_line(&mut self) {
+        self.out.push(b'\n');
+        self.out.resize(self.out.len() + 2 * self.indent, b' ');
+    }
+
+    fn start(&mut self, tag: &[u8]) {
+        if self.in_start {
+            self.out.push(b'>');
+            self.indent += 1;
+        }
+        self.in_start = true;
+        if self.in_text && self.skip {
+            self.skip = false;
+        } else {
+            self.new_line();
+        }
+        self.out.push(b'<');
+        self.out.extend_from_slice(tag);
+        let name = tag.split(|c| *c == b' ').next().unwrap().to_vec();
+        self.open.push((name, false));
+    }
+
+    fn text(&mut self, t: &[u8]) {
+        if self.in_start {
+            self.in_start = false;
+            self.out.push(b'>');
+        }
+        escape(t, self.out);
+        self.in_text = true;
+        self.skip = true;
+        if let Some(e) = self.open.last_mut() {
+            e.1 = true;
+        }
+    }
+
+    fn end(&mut self) {
+        let (name, text) = self.open.pop().unwrap();
+        if self.in_start {
+            self.in_start = false;
+            self.out.extend_from_slice(b"/>");
+            return;
+        }
+        if self.in_text || text {
+            self.in_text = false;
+            self.skip = false;
+        } else {
+            self.indent -= 1;
+            self.new_line();
+        }
+        self.out.extend_from_slice(b"</");
+        self.out.extend_from_slice(&name);
+        self.out.push(b'>');
+    }
+
+    /// One block of HTML as maddy writes it.
+    fn block(&mut self, h: &[u8]) -> R<()> {
+        let mut i = 0;
+        while i < h.len() {
+            if h[i] != b'<' {
+                let e = h[i..].iter().position(|c| *c == b'<').map_or(h.len(), |e| i + e);
+                let t = &h[i..e];
+                // The XML reader drops text that is only white space.
+                if t.iter().any(|c| !matches!(c, b' ' | b'\t' | b'\n' | b'\r')) {
+                    let t = replace(&replace(t, b"&lt;", b"<"), b"&gt;", b">");
+                    self.text(&replace(&t, b"&amp;", b"&"));
+                }
+                i = e;
+                continue;
+            }
+            // Attribute values cannot hold a `>`: it was encoded.
+            let Some(e) = h[i..].iter().position(|c| *c == b'>') else { bail!() };
+            let tag = &h[i + 1..i + e];
+            i += e + 1;
+            if tag[0] == b'/' {
+                if self.open.last().map(|o| &o.0[..]) != Some(&tag[1..]) {
+                    bail!();
+                }
+                self.end();
+            } else if tag[tag.len() - 1] == b'/' {
+                self.start(&tag[..tag.len() - 1]);
+                self.end();
+            } else {
+                let mut t = Vec::with_capacity(tag.len());
+                // name attr="value" attr="value"
+                for (k, part) in tag.split(|c| *c == b'"').enumerate() {
+                    if k % 2 == 0 {
+                        t.extend_from_slice(part);
+                    } else {
+                        let v = replace(&replace(part, b"&lt;", b"<"), b"&gt;", b">");
+                        t.push(b'"');
+                        escape(&replace(&v, b"&amp;", b"&"), &mut t);
+                        t.push(b'"');
+                    }
+                }
+                self.start(&t);
+            }
+        }
+        Ok(())
+    }
+}
+
+enum Block {
+    None,
+    Paragraph(Vec<u8>),
+    /// Whether it is ordered, and its HTML so far.
+    List(bool, Vec<u8>),
+    Table(Vec<u8>),
+}
+
+/// The length of the mark that starts a list item, if there is one.
+fn item(line: &[u8], ordered: bool) -> Option<usize> {
+    let mark = line.len() > 1 && line[1] == b' ';
+    if !ordered {
+        return (mark && b"+*-".contains(&line[0])).then_some(2);
+    }
+    if mark && line[0] == b'*' {
+        return Some(2);
+    }
+    let n = line.iter().take_while(|c| c.is_ascii_digit()).count();
+    (n > 0 && line[0] != b'0' && line[n..].starts_with(b". ")).then_some(n + 2)
+}
+
+fn cells(line: &[u8]) -> Vec<&[u8]> {
+    line.split(|c| *c == b'|').map(<[u8]>::trim_ascii).filter(|c| !c.is_empty()).collect()
+}
+
+fn row(line: &[u8], tag: &[u8], out: &mut Vec<u8>) -> R<()> {
+    out.extend_from_slice(b"<tr>");
+    for c in cells(line) {
+        out.extend_from_slice(&[&b"<"[..], tag, b">", &inline(c)?, b"</", tag, b">"].concat());
+    }
+    out.extend_from_slice(b"</tr>");
+    Ok(())
+}
+
+/// Adds the `<notes>` element for the pieces of text to `out`.
+pub fn write(pieces: &[&[u8]], depth: usize, out: &mut Vec<u8>) -> R<()> {
+    let joined = pieces.join(&b'\n');
+    if joined.iter().any(|c| *c < b' ' && *c != b'\n' && *c != b'\t') {
+        bail!();
+    }
+    if joined.windows(3).any(|w| w == [0xef, 0xbf, 0xbe] || w == [0xef, 0xbf, 0xbf]) {
+        bail!();
+    }
+    let t = tidy(&joined);
+    if t.windows(2).any(|w| w == b"&#") {
+        bail!();
+    }
+    if t.is_empty() || t[0] == b'<' || t.windows(3).any(|w| w == b"\"\"\"") {
+        bail!();
+    }
+    let t = replace(&replace(&t, b"&", b"&amp;"), b"&amp;amp;", b"&amp;");
+    let t = replace(&replace(&t, b"<", b"&lt;"), b">", b"&gt;");
+
+    let mut x = Xml { out, indent: depth, in_start: false, in_text: false, skip: false, open: Vec::new() };
+    x.start(b"notes");
+    x.start(b"body xmlns=\"http://www.w3.org/1999/xhtml\"");
+    let mut block = Block::None;
+    let mut lines = t.split(|c| *c == b'\n').chain([&b""[..]]).peekable();
+    while let Some(line) = lines.next() {
+        match &mut block {
+            Block::Paragraph(p) => {
+                if line.is_empty() {
+                    p.extend_from_slice(b"</p>");
+                    x.block(p)?;
+                    block = Block::None;
+                } else {
+                    p.extend_from_slice(&inline(line)?);
+                    p.push(b' ');
+                }
+                continue;
+            }
+            Block::List(ordered, l) => {
+                let other = item(line, !*ordered);
+                if line.is_empty() {
+                    l.extend_from_slice(if *ordered { b"</li></ol>" } else { b"</li></ul>" });
+                    x.block(l)?;
+                    block = Block::None;
+                } else if let Some(n) = item(line, *ordered) {
+                    l.extend_from_slice(b"</li><li>");
+                    l.extend_from_slice(&inline(&line[n..])?);
+                } else if other.is_some() || line.starts_with(b"  ") || line.contains(&b'\t') {
+                    // A list in a list.
+                    bail!();
+                } else {
+                    l.extend_from_slice(&inline(line)?);
+                }
+                continue;
+            }
+            Block::Table(b) => {
+                if line.is_empty() {
+                    b.extend_from_slice(b"</tbody></table>");
+                    x.block(b)?;
+                    block = Block::None;
+                } else {
+                    row(line, b"td", b)?;
+                }
+                continue;
+            }
+            Block::None => {}
+        }
+        if line.is_empty() {
+            continue;
+        }
+        if line == b"---" {
+            x.block(b"<hr/>")?;
+            continue;
+        }
+        let marks = line.iter().take_while(|c| **c == b'#').count();
+        if (1..=6).contains(&marks) && line.get(marks) == Some(&b' ') {
+            let h = marks as u8 + b'0';
+            let mut b = vec![b'<', b'h', h, b'>'];
+            b.extend_from_slice(&inline(&line[marks + 1..])?);
+            b.extend_from_slice(&[b'<', b'/', b'h', h, b'>']);
+            x.block(&b)?;
+            continue;
+        }
+        if line.contains(&b'|') && line.iter().any(|c| !matches!(c, b' ' | b'\t')) {
+            if let Some(next) = lines.peek() {
+                let rule = cells(next);
+                let dashes = |c: &&[u8]| {
+                    let c = c.strip_prefix(b":").unwrap_or(c);
+                    let c = c.strip_suffix(b":").unwrap_or(c);
+                    !c.is_empty() && c.iter().all(|c| *c == b'-')
+                };
+                if next.contains(&b'|') && rule.iter().all(dashes) && rule.len() == cells(line).len() {
+                    lines.next();
+                    let mut b = b"<table><thead>".to_vec();
+                    row(line, b"th", &mut b)?;
+                    b.extend_from_slice(b"</thead><tbody>");
+                    block = Block::Table(b);
+                    continue;
+                }
+            }
+        } else {
+            let ordered = line.starts_with(b"1. ");
+            if line.starts_with(b"$$") || line.starts_with(b"- [") {
+                bail!();
+            }
+            if ordered || (item(line, false).is_some()) {
+                let mut l = if ordered { b"<ol><li>".to_vec() } else { b"<ul><li>".to_vec() };
+                l.extend_from_slice(&inline(&line[item(line, ordered).unwrap()..])?);
+                block = Block::List(ordered, l);
+                continue;
+            }
+        }
+        let mut p = b"<p>".to_vec();
+        p.extend_from_slice(&inline(line)?);
+        p.push(b' ');
+        block = Block::Paragraph(p);
+    }
+    x.end();
+    x.end();
+    Ok(())
+}

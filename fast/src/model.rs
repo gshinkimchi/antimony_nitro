@@ -1,0 +1,476 @@
+//! The model that the parser fills in and the writer reads.
+//!
+//! Text is never copied while parsing. A `Str` is a range of the source, or,
+//! with the high bit of `off` set, a range of `extra` (names that Antimony
+//! makes up, strings with escapes, numbers that are not in their final form).
+
+/// Why the fast path gave up: the place in this crate that did. The caller
+/// then uses the C++ implementation, which also words any error message.
+pub type R<T> = Result<T, &'static str>;
+
+#[macro_export]
+macro_rules! bail {
+    () => {
+        return Err(concat!(file!(), ":", line!()))
+    };
+}
+
+pub const NONE: u32 = u32::MAX;
+const EXTRA: u32 = 1 << 31;
+
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct Str {
+    pub off: u32,
+    pub len: u32,
+}
+
+/// Token kinds. Punctuation is its own ASCII code.
+pub const T_EOF: u8 = 0;
+pub const T_WORD: u8 = 128;
+pub const T_KW: u8 = 129;
+pub const T_FUNC: u8 = 130;
+pub const T_CONST: u8 = 131;
+pub const T_UFUNC: u8 = 132;
+pub const T_MOD: u8 = 133;
+pub const T_NUM: u8 = 134;
+pub const T_TEXT: u8 = 135;
+pub const T_LE: u8 = 136;
+pub const T_GE: u8 = 137;
+pub const T_NE: u8 = 138;
+pub const T_EQ: u8 = 139;
+pub const T_AND: u8 = 140;
+pub const T_OR: u8 = 141;
+pub const T_REV: u8 = 142;
+pub const T_IRR: u8 = 143;
+pub const T_INHIBITS: u8 = 144;
+pub const T_ACTIVATES: u8 = 145;
+
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Tok {
+    pub k: u8,
+    /// Symbol for words, keyword code for keywords.
+    pub v: u32,
+    pub s: Str,
+}
+
+#[derive(Clone, Copy)]
+pub struct Sym {
+    pub name: Str,
+    pub hash: u32,
+    pub kind: u8,
+    /// Keyword, function or constant code.
+    pub arg: u8,
+    /// Cached annotation qualifier, see `parse::qualifier`.
+    pub qual: u8,
+    pub var: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Ty {
+    Undef,
+    Form,
+    Spec,
+    Rxn,
+    Comp,
+    Evt,
+    Unit,
+    Stoi,
+    /// An interaction: a reaction-like arrow that points at a reaction.
+    Int,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum FT {
+    Initial,
+    Assign,
+    Rate,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Cn {
+    Default,
+    Var,
+    Const,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum FK {
+    Empty,
+    /// Nothing but a number, `val`, possibly negated.
+    Number,
+    /// `number / variable`, which Antimony reads as an amount in a compartment.
+    Over,
+    /// `number * variable`, the same for a concentration.
+    Times,
+    General,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Formula {
+    pub root: u32,
+    pub kind: FK,
+    pub neg: bool,
+    /// Has a number with units in it.
+    pub units: bool,
+    pub val: Str,
+    /// The variable of `Over` and `Times`.
+    pub over: u32,
+    /// Range of `fvars`: the variables in it, in order, with repeats.
+    pub v0: u32,
+    pub v1: u32,
+}
+
+pub const EMPTY: Formula = Formula {
+    root: NONE,
+    kind: FK::Empty,
+    neg: false,
+    units: false,
+    val: Str { off: 0, len: 0 },
+    over: NONE,
+    v0: 0,
+    v1: 0,
+};
+
+#[derive(Clone, Copy)]
+pub struct Node {
+    pub op: u8,
+    pub neg: bool,
+    pub n: u16,
+    /// First child, symbol, or offset of a number's text.
+    pub a: u32,
+    /// Last child or length of a number's text.
+    pub b: u32,
+    pub next: u32,
+}
+
+#[derive(Clone, Copy)]
+pub struct Var {
+    pub sym: u32,
+    pub ty: Ty,
+    pub ft: FT,
+    pub cn: Cn,
+    pub subst: bool,
+    /// Filled in by `finish`.
+    pub is_const: bool,
+    pub mark: u8,
+    pub sbo: u32,
+    pub unit: u32,
+    pub comp: u32,
+    pub sup: u32,
+    pub disp: Str,
+    pub ann: u32,
+    /// Index of its reaction, event or unit definition.
+    pub px: u32,
+    pub rate: u32,
+    pub val: Formula,
+}
+
+#[derive(Clone, Copy)]
+pub struct Part {
+    pub sp: u32,
+    pub num: Str,
+    pub neg: bool,
+    /// Named stoichiometry.
+    pub sv: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Arrow {
+    Reversible,
+    Irreversible,
+    Activates,
+    Inhibits,
+    Influences,
+}
+
+/// A species that an interaction declares to modify a reaction.
+#[derive(Clone, Copy)]
+pub struct Modifier {
+    pub rxn: u32,
+    pub sp: u32,
+    pub by: u32,
+    pub sbo: u32,
+}
+
+#[derive(Clone, Copy)]
+pub struct Rxn {
+    pub var: u32,
+    pub arrow: Arrow,
+    /// SBO term of the kinetic law.
+    pub sbo: u32,
+    pub kl: Formula,
+    pub p0: u32,
+    pub left: u32,
+    pub right: u32,
+}
+
+#[derive(Clone, Copy)]
+pub struct Event {
+    pub trig: Formula,
+    pub delay: Formula,
+    pub prio: Formula,
+    pub from_trig: bool,
+    pub persist: bool,
+    pub init: bool,
+    pub a0: u32,
+    pub a1: u32,
+}
+
+#[derive(Clone, Copy)]
+pub struct Cv {
+    pub qual: u8,
+    pub r0: u32,
+    pub rn: u32,
+    pub next: u32,
+}
+
+#[derive(Clone, Copy)]
+pub struct Ann {
+    pub model: (u32, u32),
+    pub biol: (u32, u32),
+    pub hist: u32,
+    /// Range of `html`, set by `finish`.
+    pub html: Str,
+}
+
+#[derive(Clone, Copy)]
+pub struct Creator {
+    pub single: bool,
+    pub family: Str,
+    pub given: Str,
+    pub email: Str,
+    pub org: Str,
+}
+
+#[derive(Clone, Default)]
+pub struct Hist {
+    pub creators: Vec<Creator>,
+    pub created: Str,
+    pub modified: Vec<Str>,
+}
+
+pub struct Func {
+    pub sym: u32,
+    pub args: Vec<u32>,
+    pub body: Formula,
+    pub disp: Str,
+    pub sbo: u32,
+    pub ann: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Elem {
+    pub kind: u32,
+    pub exp: f64,
+    pub mult: f64,
+    pub scale: i64,
+}
+
+#[derive(Clone, Debug)]
+pub struct UnitDef {
+    pub name: Vec<u8>,
+    pub auto: bool,
+    pub el: Vec<Elem>,
+}
+
+#[derive(Default)]
+pub struct Model {
+    pub src: Vec<u8>,
+    pub n: usize,
+    pub extra: Vec<u8>,
+    pub html: Vec<u8>,
+    /// The name of the model, for C.
+    pub c_name: Vec<u8>,
+    pub pos: usize,
+    pub tk: Tok,
+    pub ntok: u32,
+    pub depth: u32,
+
+    pub table: Vec<u32>,
+    pub syms: Vec<Sym>,
+
+    pub nodes: Vec<Node>,
+    pub fvars: Vec<u32>,
+    pub unit_syms: Vec<u32>,
+    /// The formula being read names infinity or not-a-number.
+    pub not_finite: bool,
+    /// Index of the function being defined, or NONE.
+    pub in_func: Option<Vec<u32>>,
+
+    pub vars: Vec<Var>,
+    pub rates: Vec<Formula>,
+    pub parts: Vec<Part>,
+    pub rxns: Vec<Rxn>,
+    pub events: Vec<Event>,
+    pub asgs: Vec<(u32, Formula)>,
+    pub units: Vec<UnitDef>,
+    pub funcs: Vec<Func>,
+
+    pub anns: Vec<Ann>,
+    pub cvs: Vec<Cv>,
+    pub res: Vec<Str>,
+    pub notes: Vec<(u32, Str)>,
+    pub hists: Vec<Hist>,
+
+    pub id: Str,
+    pub disp: Str,
+    pub sbo: u32,
+    pub ann: u32,
+    pub next_rxn: u32,
+    pub next_evt: u32,
+    pub explicit_default: bool,
+
+    pub by_type: [Vec<u32>; 9],
+    pub need_default: bool,
+    /// Sorted by reaction.
+    pub modifiers: Vec<Modifier>,
+    /// Per species: symbol of its substance units, or NONE.
+    pub subst_units: Vec<u32>,
+    pub redirects: Vec<(u32, u32)>,
+    pub canon: Vec<Option<UnitDef>>,
+}
+
+impl Model {
+    /// Empties the model but keeps its buffers.
+    pub fn reset(&mut self, text: &[u8]) {
+        self.src.clear();
+        self.src.reserve(text.len() + 64);
+        self.src.extend_from_slice(text);
+        self.src.extend_from_slice(&[0; 64]);
+        self.n = text.len();
+        self.extra.clear();
+        self.html.clear();
+        self.pos = 0;
+        self.ntok = 0;
+        self.depth = 0;
+        if self.table.len() > 1024 || self.table.is_empty() {
+            self.table = vec![0; 256];
+        } else {
+            self.table.fill(0);
+        }
+        self.syms.clear();
+        self.nodes.clear();
+        self.fvars.clear();
+        self.unit_syms.clear();
+        self.in_func = None;
+        self.vars.clear();
+        self.rates.clear();
+        self.parts.clear();
+        self.rxns.clear();
+        self.events.clear();
+        self.asgs.clear();
+        self.units.clear();
+        self.funcs.clear();
+        self.anns.clear();
+        self.cvs.clear();
+        self.res.clear();
+        self.notes.clear();
+        self.hists.clear();
+        self.id = Str::default();
+        self.disp = Str::default();
+        self.sbo = 0;
+        self.ann = NONE;
+        self.next_rxn = 0;
+        self.next_evt = 0;
+        self.explicit_default = false;
+        for l in &mut self.by_type {
+            l.clear();
+        }
+        self.need_default = false;
+        self.modifiers.clear();
+        self.subst_units.clear();
+        self.redirects.clear();
+        self.canon.clear();
+    }
+
+    #[inline(always)]
+    pub fn b(&self, s: Str) -> &[u8] {
+        let o = (s.off & !EXTRA) as usize;
+        let from = if s.off & EXTRA != 0 { &self.extra } else { &self.src };
+        &from[o..o + s.len as usize]
+    }
+
+    /// Keeps `t` for as long as the model lives.
+    pub fn keep(&mut self, t: &[u8]) -> Str {
+        let off = self.extra.len() as u32 | EXTRA;
+        self.extra.extend_from_slice(t);
+        Str { off, len: t.len() as u32 }
+    }
+
+    #[inline(always)]
+    pub fn sym_name(&self, s: u32) -> &[u8] {
+        self.b(self.syms[s as usize].name)
+    }
+
+    #[inline(always)]
+    pub fn var_name(&self, v: u32) -> &[u8] {
+        self.sym_name(self.vars[v as usize].sym)
+    }
+
+    /// The symbol for a name, added if it is new.
+    pub fn intern(&mut self, name: Str) -> u32 {
+        let hash = hash(self.b(name));
+        let mut mask = self.table.len() - 1;
+        let mut i = hash as usize & mask;
+        loop {
+            let e = self.table[i];
+            if e == 0 {
+                break;
+            }
+            let s = &self.syms[e as usize - 1];
+            if s.hash == hash && s.name.len == name.len && self.b(s.name) == self.b(name) {
+                return e - 1;
+            }
+            i = (i + 1) & mask;
+        }
+        if self.syms.len() * 2 >= self.table.len() {
+            let mut t = vec![0u32; self.table.len() * 4];
+            mask = t.len() - 1;
+            for (k, s) in self.syms.iter().enumerate() {
+                let mut j = s.hash as usize & mask;
+                while t[j] != 0 {
+                    j = (j + 1) & mask;
+                }
+                t[j] = k as u32 + 1;
+            }
+            self.table = t;
+            i = hash as usize & mask;
+            while self.table[i] != 0 {
+                i = (i + 1) & mask;
+            }
+        }
+        let (kind, arg) = crate::lex::classify(self.b(name));
+        self.syms.push(Sym { name, hash, kind, arg, qual: 0xff, var: NONE });
+        self.table[i] = self.syms.len() as u32;
+        self.syms.len() as u32 - 1
+    }
+
+    pub fn intern_new(&mut self, name: &[u8]) -> u32 {
+        // A name that exists already must not leave a copy behind.
+        let keep = self.extra.len();
+        let s = self.keep(name);
+        let count = self.syms.len();
+        let id = self.intern(s);
+        if self.syms.len() == count {
+            self.extra.truncate(keep);
+        }
+        id
+    }
+}
+
+#[inline(always)]
+fn hash(b: &[u8]) -> u32 {
+    let mut h = b.len() as u64;
+    let mut c = b.chunks_exact(8);
+    for w in &mut c {
+        h = (h ^ u64::from_le_bytes(w.try_into().unwrap())).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        h ^= h >> 29;
+    }
+    let r = c.remainder();
+    let mut w = 0u64;
+    for (i, x) in r.iter().enumerate() {
+        w |= (*x as u64) << (8 * i);
+    }
+    h = (h ^ w).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    (h >> 32) as u32
+}
