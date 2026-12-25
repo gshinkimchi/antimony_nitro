@@ -1,0 +1,42 @@
+# Benchmark and comparison scripts
+
+All of them need a Python with the official package (`pip install antimony==3.3.0`), which serves as the reference. Below, `PKG` is a folder with this fork's Python package.
+
+## Speed
+
+```bash
+./official.sh OUTDIR python            # the official package
+./official.sh OUTDIR python PKG        # this fork
+```
+
+This runs Antimony's own benchmark, `src/test/runtime_evaluation/evaluation.py`, without any change: ten large BioModels, ten rounds, both directions. It needs `pandas` and `matplotlib`, and about 2.5 GB of memory with the official package. Results are in [docs/results.md](../docs/results.md).
+
+## Same output
+
+Random edits of the models in this repository, random new models, and random edits of SBML files:
+
+```bash
+python mutate.py OUTDIR COUNT SEED
+python generate.py OUTDIR COUNT SEED
+python mutate_sbml.py OUTDIR COUNT SEED
+```
+
+Each writes the models and what the reference makes of them. The Rust tool then compares:
+
+```bash
+cd ../fast && cargo build --release
+./target/release/antimony-fast --check OUTDIR/list.tsv
+./target/release/antimony-fast --from-sbml --check OUTDIR/list.tsv   # for mutate_sbml.py
+```
+
+`N wrong` must be 0. For SBML, use this fork built with `-DWITH_RUST_FAST_PATH=OFF` as the reference, because the C++ code of the fork fixes a few errors of the original.
+
+To compare everything that two builds of the library return, for every test model (all texts, errors, warnings, symbols, files and `revertTo`):
+
+```bash
+python snapshot.py /path/to/first/libantimony.dylib A
+python snapshot.py /path/to/second/libantimony.dylib B
+python compare.py A B
+```
+
+`WORKERS=8` makes the first three use more processes. The default is 4, to keep memory use low.

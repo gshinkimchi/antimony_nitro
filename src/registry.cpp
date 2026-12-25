@@ -1381,7 +1381,7 @@ string Registry::GetNthModuleName(size_t n)
 size_t Registry::SaveModules()
 {
   m_oldmodules.push_back(m_modules);
-  //'RevertToModuleSet' re-finalizes, which recreates these; no need to keep them in memory.
+  //'GetSBML' creates these again if needed; no need to keep them in memory.
   for (size_t mod=0; mod<m_oldmodules.back().size(); mod++) {
     m_oldmodules.back()[mod].DiscardSBML();
   }
@@ -1435,9 +1435,8 @@ bool Registry::RevertToModuleSet(long n)
   m_modules = m_oldmodules[n-1];
   m_modulemap = m_oldmodulemaps[n-1];
   m_userfunctions = m_olduserfunctions[n-1];
-  for (size_t mod=0; mod<m_modules.size(); mod++) {
-    if (m_modules[mod].Finalize()) return true;
-  }
+  //These were finalized before they were saved.  Doing so again would change them:  conversion
+  // factors, for example, would be removed twice.
   m_userfunctionnames.clear();
   for (size_t uf=0; uf<m_userfunctions.size(); uf++) {
     m_userfunctionnames.push_back(m_userfunctions[uf].GetModuleName());

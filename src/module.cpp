@@ -149,6 +149,7 @@ Module::Module(const Module& src)
     m_defaultVariables(src.m_defaultVariables),
     m_synchronized(src.m_synchronized),
     m_conversionFactors(src.m_conversionFactors),
+    m_modelConversionFactor(src.m_modelConversionFactor),
     m_returnvalue(src.m_returnvalue),
     m_rateNames(src.m_rateNames),
     m_usedDistributions(src.m_usedDistributions),
@@ -179,16 +180,20 @@ Module::Module(const Module& src)
     m_explicitDefaultCompartment(src.m_explicitDefaultCompartment),
     m_defaultCompartments(src.m_defaultCompartments)
 {
+  CopyLayoutsFrom(src);
 }
 
 Module& Module::operator=(const Module& src)
 {
+  if (this == &src) return *this;
   m_modulename = src.m_modulename;
   m_exportlist = src.m_exportlist;
   m_variablename = src.m_variablename;
   m_variables = src.m_variables;
+  m_defaultVariables = src.m_defaultVariables;
   m_synchronized = src.m_synchronized;
   m_conversionFactors = src.m_conversionFactors;
+  m_modelConversionFactor = src.m_modelConversionFactor;
   m_returnvalue = src.m_returnvalue;
   m_rateNames = src.m_rateNames;
   m_usedDistributions = src.m_usedDistributions;
@@ -201,6 +206,7 @@ Module& Module::operator=(const Module& src)
   m_sbmlversion = src.m_sbmlversion;
   m_varmap = src.m_varmap;
   m_sbmlnamespaces = src.m_sbmlnamespaces;
+  m_sbml.setModel(NULL); //The assignment doesn't.
   m_sbml = src.m_sbml;
   m_sbmlNeedsLayout = src.m_sbmlNeedsLayout;
   m_libsbml_info = src.m_libsbml_info;
@@ -210,6 +216,7 @@ Module& Module::operator=(const Module& src)
   m_fbcLevel = src.m_fbcLevel;
   m_autolayout = src.m_autolayout;
   m_layout = src.m_layout;
+  CopyLayoutsFrom(src);
   CompSBMLDocumentPlugin* compdoc = static_cast<CompSBMLDocumentPlugin*>(m_sbml.getPlugin("comp"));
   if (compdoc != NULL) { //It's only there if m_sbml is the hierarchical version.
     compdoc->setRequired(true);
@@ -235,18 +242,28 @@ Module& Module::operator=(const Module& src)
 
 Module::~Module()
 {
-    for (size_t l = 0; l < m_defaultLayouts.size(); l++) {
-        delete m_defaultLayouts[l];
+  DeleteLayouts();
+}
+
+void Module::DeleteLayouts()
+{
+  for (auto layouts : {&m_defaultLayouts, &m_compartmentLayouts, &m_speciesLayouts, &m_reactionLayouts}) {
+    for (LayoutWrapper* layout : *layouts) {
+      delete layout;
     }
-    for (size_t l = 0; l < m_compartmentLayouts.size(); l++) {
-        delete m_compartmentLayouts[l];
+    layouts->clear();
+  }
+}
+
+void Module::CopyLayoutsFrom(const Module& src)
+{
+  //Each module deletes its own.
+  DeleteLayouts();
+  for (auto layouts : {&Module::m_defaultLayouts, &Module::m_compartmentLayouts, &Module::m_speciesLayouts, &Module::m_reactionLayouts}) {
+    for (const LayoutWrapper* layout : src.*layouts) {
+      (this->*layouts).push_back(new LayoutWrapper(*layout));
     }
-    for (size_t l = 0; l < m_speciesLayouts.size(); l++) {
-        delete m_speciesLayouts[l];
-    }
-    for (size_t l = 0; l < m_reactionLayouts.size(); l++) {
-        delete m_reactionLayouts[l];
-    }
+  }
 }
 
 Variable* Module::AddOrFindVariable(const string* name)
@@ -1686,6 +1703,8 @@ string Module::DescribeSharedStoichiometry() const
 
 void Module::DiscardSBML()
 {
+  //Assigning a document neither deletes the old model nor, if the new one has none, removes it.
+  m_sbml.setModel(NULL);
   SBMLDocument empty(&m_sbmlnamespaces);
   m_sbml = empty;
   m_sbmlNeedsLayout = false;
