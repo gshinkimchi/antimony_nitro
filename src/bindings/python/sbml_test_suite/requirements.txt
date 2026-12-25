@@ -1,3 +1,4 @@
 tellurium
 pytest
 numpy
+six
