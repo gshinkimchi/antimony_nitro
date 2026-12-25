@@ -258,10 +258,11 @@ public:
   const libsbml::SBMLDocument* GetSBML(bool comp, bool layout=true);
   libsbml::Model* GetModelIfCreated();
   void  CreateSBMLModel(bool comp, bool layout=true);
-  libsbml::SBMLDocument* CreateCheckedRoundTrip(bool comp);
+  libsbml::SBMLDocument* CreateCheckedRoundTrip(bool comp, bool layout);
   void  DiscardSBML(); //Forces the SBML to be recreated when next asked for.
   std::string DescribeSharedStoichiometry() const;
   bool HasLayoutElementSettings() const;
+  bool HasLayoutForAliases() const;
   bool AnySubmodelHasLayout() const;
   void  SetAssignmentFor(libsbml::Model* sbmlmod, const Variable* var, const std::map<const Variable*, Variable>& syncmap, bool comp, std::set<std::pair<std::string, const Variable*> > referencedVars);
   void  FindOrCreateLocalVersionOf(const Variable* var, libsbml::Model* sbmlmod);

@@ -1631,10 +1631,13 @@ bool Module::Finalize()
     // reports every warning a second time).  So check the plain version, and
     // only build the hierarchical one for its more complete error messages.
     bool hierarchical = !m_exportlist.empty() || GetNumVariablesOfType(subModules, true) > 0;
-    SBMLDocument* testdoc = CreateCheckedRoundTrip(hierarchical);
-    if (!hierarchical && testdoc->getNumErrors(LIBSBML_SEV_ERROR) + testdoc->getNumErrors(LIBSBML_SEV_FATAL) > 0) {
+    // The automatic layout is left out too, except for aliases: placing those changes their ids, and
+    // adding them more than once repeats warnings.
+    bool aliases = m_autolayout.use && HasLayoutForAliases();
+    SBMLDocument* testdoc = CreateCheckedRoundTrip(hierarchical || aliases, aliases);
+    if (!aliases && (!hierarchical || m_sbmlNeedsLayout) && testdoc->getNumErrors(LIBSBML_SEV_ERROR) + testdoc->getNumErrors(LIBSBML_SEV_FATAL) > 0) {
       delete testdoc;
-      testdoc = CreateCheckedRoundTrip(true);
+      testdoc = CreateCheckedRoundTrip(true, true);
     }
     if (testdoc->getNumErrors(LIBSBML_SEV_ERROR)) {
       fixFBCStrictIfNeeded(testdoc);
@@ -1690,11 +1693,11 @@ void Module::DiscardSBML()
 
 // Write our SBML, read it back, and validate it.  Reading it back is what finds
 // errors (missing attributes, bad syntax) that checkConsistency alone doesn't.
-SBMLDocument* Module::CreateCheckedRoundTrip(bool comp)
+SBMLDocument* Module::CreateCheckedRoundTrip(bool comp, bool layout)
 {
   stringstream stream;
   SBMLWriter writer;
-  writer.writeSBML(GetSBML(comp, false), stream);
+  writer.writeSBML(GetSBML(comp, layout), stream);
   SBMLReader reader;
   SBMLDocument* doc = reader.readSBMLFromString(stream.str());
   checkConsistencyExceptUnits(doc);

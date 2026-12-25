@@ -380,6 +380,7 @@ bool LayoutWrapper::TransferLayoutInformationTo(SBMLDocument* sbml)
         }
     }
     while (m_aliasNum > 0 && m_aliasNum >= int(LIBSBMLNETWORK_CPP_NAMESPACE::getNumGraphicalObjects(sbml, sid))) {
+        unsigned int numBefore = LIBSBMLNETWORK_CPP_NAMESPACE::getNumGraphicalObjects(sbml, sid);
         var_type parentType = m_parent->GetType();
         if (IsReaction(parentType)) {
             LIBSBMLNETWORK_CPP_NAMESPACE::createAliasReactionGlyph(sbml, sid);
@@ -397,6 +398,12 @@ bool LayoutWrapper::TransferLayoutInformationTo(SBMLDocument* sbml)
         else {
             g_registry.SetError("The variable " + sid + " is not a species or a reaction, so cannot have an alias node.  Unable to set a second " + LayoutTypeToString(m_layout_type) + " for this variable.");
             return true;
+        }
+        unsigned int numAfter = LIBSBMLNETWORK_CPP_NAMESPACE::getNumGraphicalObjects(sbml, sid);
+        if (numAfter <= numBefore) {
+            //Connecting the other reactions to the new node removed a node that has no reactions left, and trying again would do the same.  The new node is the last one.
+            m_aliasNum = int(numAfter) - 1;
+            break;
         }
     }
     string glyphId = LIBSBMLNETWORK_CPP_NAMESPACE::getId(sbml, 0, sid, m_aliasNum);

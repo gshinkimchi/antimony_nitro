@@ -6,6 +6,8 @@
 #include <sbmlnetwork/libsbmlnetwork_sbmldocument_render.h>
 #include <sbmlnetwork/libsbmlnetwork_render_helpers.h>
 #include <sbmlnetwork/libsbmlnetwork_layout_helpers.h>
+#include <sbmlnetwork/libsbmlnetwork_layout.h>
+#include <sbmlnetwork/libsbmlnetwork_render.h>
 #include "sbmlnetwork/features/colors/libsbmlnetwork_colors.h"
 #include "sbmlnetwork/features/styles/libsbmlnetwork_styles.h"
 #include "sbml/packages/layout/extension/LayoutModelPlugin.h"
@@ -2037,6 +2039,16 @@ bool Module::HasLayoutElementSettings() const
   }
   for (size_t v = 0; v < m_uniquevars.size(); v++) {
     if (m_uniquevars[v]->GetSameVariable()->GetNumLayoutWrappers() > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool Module::HasLayoutForAliases() const
+{
+  for (size_t v = 0; v < m_uniquevars.size(); v++) {
+    if (m_uniquevars[v]->GetSameVariable()->HasLayoutForAlias()) {
       return true;
     }
   }
@@ -4244,9 +4256,18 @@ void loadOneVariable(Variable* var, SBMLDocument* doc, string varid, const layou
                 continue;
             }
         }
+        // Look up the glyph and its styles once.  Every SBMLNetwork function that takes an id searches for them again.
+        GraphicalObject* glyph = LIBSBMLNETWORK_CPP_NAMESPACE::getGraphicalObject(doc, glyphId);
+        Style* style = LIBSBMLNETWORK_CPP_NAMESPACE::getStyle(doc, glyphId);
+        TextGlyph* textGlyph = LIBSBMLNETWORK_CPP_NAMESPACE::getTextGlyph(doc, glyphId);
+        Style* textStyle = textGlyph ? LIBSBMLNETWORK_CPP_NAMESPACE::getTextGlyphStyle(doc, textGlyph, glyph) : NULL;
+        if (!textStyle) {
+            textStyle = style;
+        }
+
         // Position
-        val = LIBSBMLNETWORK_CPP_NAMESPACE::getPositionX(doc, glyphId);
-        double valy = LIBSBMLNETWORK_CPP_NAMESPACE::getPositionY(doc, glyphId);
+        val = LIBSBMLNETWORK_CPP_NAMESPACE::getPositionX(glyph);
+        double valy = LIBSBMLNETWORK_CPP_NAMESPACE::getPositionY(glyph);
         if ((val || valy) && (!isnan(val) || !isnan(valy))) {
             LayoutWrapper* lw = var->AddOrGetLayoutWrapper(lt_position, alias, rxnIDs);
             string text = "{";
@@ -4263,8 +4284,8 @@ void loadOneVariable(Variable* var, SBMLDocument* doc, string varid, const layou
         }
 
         // Size
-        val = LIBSBMLNETWORK_CPP_NAMESPACE::getDimensionWidth(doc, glyphId);
-        double valh = LIBSBMLNETWORK_CPP_NAMESPACE::getDimensionHeight(doc, glyphId);
+        val = LIBSBMLNETWORK_CPP_NAMESPACE::getDimensionWidth(glyph);
+        double valh = LIBSBMLNETWORK_CPP_NAMESPACE::getDimensionHeight(glyph);
         if (((val || valh) && (!isnan(val) || !isnan(valh)) && (val != defaults.width || valh != defaults.height))) {
             LayoutWrapper* lw = var->AddOrGetLayoutWrapper(lt_size, alias, rxnIDs);
             string text = "{";
@@ -4281,7 +4302,7 @@ void loadOneVariable(Variable* var, SBMLDocument* doc, string varid, const layou
         }
 
         // Fill color
-        sval = LIBSBMLNETWORK_CPP_NAMESPACE::getFillColor(doc, glyphId);
+        sval = LIBSBMLNETWORK_CPP_NAMESPACE::canHaveFillColor(glyph) ? LIBSBMLNETWORK_CPP_NAMESPACE::getFillColor(style) : "";
         sval = convertColorIfNeeded(sval, doc);
         if (!sval.empty() && sval != defaults.color) {
             LayoutWrapper* lw = var->AddOrGetLayoutWrapper(lt_color, alias, rxnIDs);
@@ -4291,7 +4312,7 @@ void loadOneVariable(Variable* var, SBMLDocument* doc, string varid, const layou
         }
 
         // Line color
-        sval = LIBSBMLNETWORK_CPP_NAMESPACE::getStrokeColor(doc, glyphId);
+        sval = LIBSBMLNETWORK_CPP_NAMESPACE::canHaveStrokeColor(glyph) ? LIBSBMLNETWORK_CPP_NAMESPACE::getStrokeColor(style) : "";
         sval = convertColorIfNeeded(sval, doc);
         if (!sval.empty() && sval != defaults.linecolor) {
             LayoutWrapper* lw = var->AddOrGetLayoutWrapper(lt_linecolor, alias, rxnIDs);
@@ -4301,7 +4322,7 @@ void loadOneVariable(Variable* var, SBMLDocument* doc, string varid, const layou
         }
 
         // Linewidth
-        val = LIBSBMLNETWORK_CPP_NAMESPACE::getStrokeWidth(doc, glyphId);
+        val = LIBSBMLNETWORK_CPP_NAMESPACE::canHaveStrokeWidth(glyph) ? LIBSBMLNETWORK_CPP_NAMESPACE::getStrokeWidth(style) : NAN;
         if (val && !isnan(val) && val != defaults.linewidth) {
             LayoutWrapper* lw = var->AddOrGetLayoutWrapper(lt_linewidth, alias, rxnIDs);
             form.AddNum(val);
@@ -4310,7 +4331,7 @@ void loadOneVariable(Variable* var, SBMLDocument* doc, string varid, const layou
         }
 
         // Font
-        sval = LIBSBMLNETWORK_CPP_NAMESPACE::getFontFamily(doc, glyphId);
+        sval = textGlyph ? LIBSBMLNETWORK_CPP_NAMESPACE::getFontFamily(textStyle) : "";
         if (!sval.empty() && sval != defaults.font) {
             LayoutWrapper* lw = var->AddOrGetLayoutWrapper(lt_font, alias, rxnIDs);
             form.AddText(&sval, true);
@@ -4319,7 +4340,7 @@ void loadOneVariable(Variable* var, SBMLDocument* doc, string varid, const layou
         }
 
         // Font color
-        sval = LIBSBMLNETWORK_CPP_NAMESPACE::getFontColor(doc, glyphId);
+        sval = textGlyph ? LIBSBMLNETWORK_CPP_NAMESPACE::getFontColor(textStyle) : "";
         sval = convertColorIfNeeded(sval, doc);
         if (!sval.empty() && sval != defaults.fontcolor) {
             LayoutWrapper* lw = var->AddOrGetLayoutWrapper(lt_fontcolor, alias, rxnIDs);
@@ -4329,7 +4350,13 @@ void loadOneVariable(Variable* var, SBMLDocument* doc, string varid, const layou
         }
 
         // Font size
-        val = LIBSBMLNETWORK_CPP_NAMESPACE::getFontSizeAsDouble(doc, glyphId);
+        val = NAN;
+        if (textGlyph) {
+            // The same as getFontSizeAsDouble(doc, glyphId), which also uses the width twice.
+            RelAbsVector fontSize = LIBSBMLNETWORK_CPP_NAMESPACE::getFontSize(textStyle);
+            double textWidth = LIBSBMLNETWORK_CPP_NAMESPACE::getTextDimensionWidth(LIBSBMLNETWORK_CPP_NAMESPACE::getLayout(doc), glyph);
+            val = LIBSBMLNETWORK_CPP_NAMESPACE::getAbsoluteValue(fontSize) + 0.5 * (textWidth + textWidth) * LIBSBMLNETWORK_CPP_NAMESPACE::getRelativeValue(fontSize);
+        }
         if (val && !isnan(val) && val != defaults.fontsize) {
             LayoutWrapper* lw = var->AddOrGetLayoutWrapper(lt_fontsize, alias, rxnIDs);
             form.AddNum(val);
@@ -4338,7 +4365,7 @@ void loadOneVariable(Variable* var, SBMLDocument* doc, string varid, const layou
         }
 
         // Font style
-        sval = getFontStyleFrom(LIBSBMLNETWORK_CPP_NAMESPACE::getFontStyle(doc, glyphId), LIBSBMLNETWORK_CPP_NAMESPACE::getFontWeight(doc, glyphId));
+        sval = textGlyph ? getFontStyleFrom(LIBSBMLNETWORK_CPP_NAMESPACE::getFontStyle(textStyle), LIBSBMLNETWORK_CPP_NAMESPACE::getFontWeight(textStyle)) : getFontStyleFrom("", "");
         if (!sval.empty() && sval != defaults.fontstyle) {
             LayoutWrapper* lw = var->AddOrGetLayoutWrapper(lt_fontstyle, alias, rxnIDs);
             form.AddText(&sval, true);
@@ -4347,7 +4374,7 @@ void loadOneVariable(Variable* var, SBMLDocument* doc, string varid, const layou
         }
 
         // Shape
-        sval = LIBSBMLNETWORK_CPP_NAMESPACE::getGeometricShapeType(doc, glyphId);
+        sval = LIBSBMLNETWORK_CPP_NAMESPACE::canHaveGeometricShape(glyph) ? LIBSBMLNETWORK_CPP_NAMESPACE::getGeometricShapeType(style) : "";
         if (!sval.empty() && sval != defaults.shape) {
             LayoutWrapper* lw = var->AddOrGetLayoutWrapper(lt_shape, alias, rxnIDs);
             form.AddText(&sval, true);
@@ -4437,11 +4464,12 @@ void Module::LoadLayout(Model* sbml)
                 int naliases = LIBSBMLNETWORK_CPP_NAMESPACE::getNumGraphicalObjects(doc, varid);
                 for (int alias = 0; alias < naliases; alias++) {
                     string glyphId = LIBSBMLNETWORK_CPP_NAMESPACE::getId(doc, 0, varid, alias);
+                    GraphicalObject* glyph = LIBSBMLNETWORK_CPP_NAMESPACE::getGraphicalObject(doc, glyphId);
                     unsigned int nSpecRefs = LIBSBMLNETWORK_CPP_NAMESPACE::getNumSpeciesReferences(doc, varid, alias);
-                    double rxnX = LIBSBMLNETWORK_CPP_NAMESPACE::getPositionX(doc, glyphId);
-                    rxnX = rxnX + LIBSBMLNETWORK_CPP_NAMESPACE::getDimensionWidth(doc, glyphId) / 2;
-                    double rxnY = LIBSBMLNETWORK_CPP_NAMESPACE::getPositionY(doc, glyphId);
-                    rxnY = rxnY + LIBSBMLNETWORK_CPP_NAMESPACE::getDimensionHeight(doc, glyphId) / 2;
+                    double rxnX = LIBSBMLNETWORK_CPP_NAMESPACE::getPositionX(glyph);
+                    rxnX = rxnX + LIBSBMLNETWORK_CPP_NAMESPACE::getDimensionWidth(glyph) / 2;
+                    double rxnY = LIBSBMLNETWORK_CPP_NAMESPACE::getPositionY(glyph);
+                    rxnY = rxnY + LIBSBMLNETWORK_CPP_NAMESPACE::getDimensionHeight(glyph) / 2;
                     set<string> involvedSpecies;
                     for (unsigned int sr = 0; sr < nSpecRefs; sr++) {
                         string sr_id = LIBSBMLNETWORK_CPP_NAMESPACE::getSpeciesReferenceSpeciesId(doc, 0, varid, alias, sr);

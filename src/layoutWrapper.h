@@ -32,6 +32,7 @@ public:
   //virtual bool SetlayoutType(layout_type newtype);
   virtual layout_type GetLayoutType();
   virtual int GetAliasNum();
+  bool IsForAlias() const { return m_aliasNum > 0 || !m_aliasReactionConnections.empty(); };
   Variable* GetParent();
   virtual std::string GetNameDelimitedBy(std::string cc) const;
   virtual bool Synchronize(Variable* clone, const Variable* conversionFactor);

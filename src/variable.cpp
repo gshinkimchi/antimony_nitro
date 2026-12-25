@@ -2995,6 +2995,16 @@ size_t Variable::GetNumLayoutWrappers() const
     return m_layoutWrappers.size();
 }
 
+bool Variable::HasLayoutForAlias() const
+{
+    for (size_t lw = 0; lw < m_layoutWrappers.size(); lw++) {
+        if (m_layoutWrappers[lw]->IsForAlias()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Variable::HasLayoutPositionInfo() const
 {
     for (size_t l = 0; l < m_layoutWrappers.size(); l++) {

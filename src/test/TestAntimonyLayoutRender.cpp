@@ -975,3 +975,18 @@ TEST(AntimonyLayoutRender, test_layout_only_in_submodel)
         freeAll();
     }
 }
+
+// Moving r2 to the new node leaves an old node without reactions, which SBMLNetwork then deletes.
+// This used to repeat forever.
+TEST(AntimonyLayoutRender, test_alias_that_empties_a_node)
+{
+    string model = "species A, B; r0: A -> B; 1; r1: A -> B; 1; r2: A -> B; 1;"
+        "model.layout = on; model.autolayout.maxNumConnectedEdges = 2; A.position.r0.r2 = {30, 40};";
+    ASSERT_NE(loadAntimonyString(model.c_str()), -1) << getLastError();
+    string sbml = getSBMLString(NULL);
+    EXPECT_NE(sbml.find("layout:x=\"30\" layout:y=\"40\""), string::npos);
+    clearPreviousLoads();
+    EXPECT_NE(loadSBMLString(sbml.c_str()), -1) << getLastError();
+    clearPreviousLoads();
+    freeAll();
+}

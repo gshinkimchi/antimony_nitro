@@ -205,6 +205,7 @@ public:
   void ReadAnnotationFrom(const libsbml::SBase* sbmlobj);
   virtual size_t GetNumUncertWrappers() const;
   virtual size_t GetNumLayoutWrappers() const;
+  bool   HasLayoutForAlias() const;
   virtual bool HasLayoutPositionInfo() const;
 
   bool IncludesSelf();
