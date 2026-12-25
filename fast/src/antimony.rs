@@ -684,7 +684,7 @@ impl<'a> Writer<'a> {
             N_MINUS if n.n == 1 => {
                 self.o.push(b'-');
                 let at = self.o.len();
-                self.child(n, n.a, true);
+                self.child(n, n.a, true, true);
                 // Antimony keeps `-o` for an arrow.
                 if self.o.get(at) == Some(&b'o') {
                     self.o.insert(at, b' ');
@@ -692,7 +692,7 @@ impl<'a> Writer<'a> {
             }
             N_NOT => {
                 self.o.push(b'!');
-                self.child(n, n.a, true);
+                self.child(n, n.a, true, true);
             }
             N_PLUS => self.infix(n, b" + "),
             N_TIMES => self.infix(n, b"*"),
@@ -732,7 +732,11 @@ impl<'a> Writer<'a> {
                     if i > 0 {
                         put!(self, b", ");
                     }
-                    self.node(c);
+                    if n.op == N_XOR {
+                        self.child(n, c, i == 0, i + 1 == left);
+                    } else {
+                        self.node(c);
+                    }
                     c = m.nodes[c as usize].next;
                 }
                 self.o.push(b')');
@@ -746,24 +750,24 @@ impl<'a> Writer<'a> {
             if i > 0 {
                 put!(self, sign);
             }
-            self.child(n, c, i == 0);
+            self.child(n, c, i == 0, i + 1 == n.n);
             c = self.m.nodes[c as usize].next;
         }
     }
 
     /// Writes a child of `p`, in parentheses where libSBML puts them.
-    fn child(&mut self, p: &Node, c: u32, first: bool) {
+    fn child(&mut self, p: &Node, c: u32, first: bool, last: bool) {
         let k = &self.m.nodes[c as usize];
         let (pp, cp) = (precedence(p.op, p.n), precedence(k.op, k.n));
         let unary = |n: &Node| n.op == N_NOT || (n.op == N_MINUS && n.n == 1);
-        let logical = |op: u8| matches!(op, N_AND | N_OR | N_EQ..=N_GE);
+        let logical = |op: u8| matches!(op, N_AND | N_OR | N_XOR | N_NOT | N_EQ..=N_GE);
         let grouped = if cp == 8 {
             false
         } else if unary(p) && unary(k) && p.op != k.op {
             true
         } else if logical(p.op) {
-            first || !unary(k)
-        } else if logical(k.op) {
+            !last || (first && p.op != N_NOT) || !unary(k)
+        } else if logical(k.op) && !unary(k) {
             true
         } else if pp < cp {
             false

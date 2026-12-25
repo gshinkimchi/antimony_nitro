@@ -135,7 +135,10 @@ impl Model {
                 Some(b"encoding=\"UTF-8\"" | b"encoding='UTF-8'" | b"encoding=\"utf-8\"" | b"encoding='utf-8'") => {}
                 _ => bail!(),
             }
-            if words.next().is_some() {
+            // BioModels writes this into nearly every file. It changes nothing.
+            let alone: [&[u8]; 4] =
+                [b"standalone=\"no\"", b"standalone='no'", b"standalone=\"yes\"", b"standalone='yes'"];
+            if words.next().is_some_and(|w| !alone.contains(&w)) || words.next().is_some() {
                 bail!();
             }
             self.pos = end + 2;

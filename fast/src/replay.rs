@@ -38,6 +38,7 @@ impl Model {
                 }
             }
         }
+        self.fix_names()?;
         let o = self.sb.model.unwrap();
         self.disp = o.name;
         if self.b(self.disp).contains(&b'"') {
@@ -55,6 +56,7 @@ impl Model {
             self.ruled(v, q.o.id)?;
         }
         self.replay_reactions(default)?;
+        self.reorder_reactions();
         self.replay_fbc()?;
         if self.vars.iter().any(|x| x.ty == Ty::Unit) {
             self.species_units()?;
@@ -404,6 +406,21 @@ impl Model {
             });
         }
         Ok(())
+    }
+
+    /// Antimony writes reactions in the order of their variables. A formula
+    /// further up may have mentioned some of them already.
+    fn reorder_reactions(&mut self) {
+        if self.rxns.is_sorted_by_key(|r| r.var) {
+            return;
+        }
+        let mut order: Vec<usize> = (0..self.rxns.len()).collect();
+        order.sort_by_key(|i| self.rxns[*i].var);
+        self.rxns = order.iter().map(|i| self.rxns[*i]).collect();
+        self.sb.reactions = order.iter().map(|i| self.sb.reactions[*i]).collect();
+        for (i, r) in self.rxns.iter().enumerate() {
+            self.vars[r.var as usize].px = i as u32;
+        }
     }
 
     fn replay_fbc(&mut self) -> R<()> {

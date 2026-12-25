@@ -148,8 +148,10 @@ fn special(b: &[u8]) -> (u8, u8) {
         b"exponentiale" => c(N_EXPO),
         b"avogadro" => c(N_AVO),
         b"time" => c(N_TIME),
-        b"inf" | b"INF" | b"infinity" => c(N_INF),
-        b"NaN" | b"nan" | b"NAN" | b"notanumber" => c(N_NAN),
+        // Only as plain values; Antimony reads its own `INF` and `NaN` as names.
+        b"INF" | b"NaN" => kw(K_OTHER),
+        b"inf" | b"infinity" => c(N_INF),
+        b"nan" | b"NAN" | b"notanumber" => c(N_NAN),
         b"sqrt" => f(F_SQRT),
         b"sqr" => f(F_SQR),
         b"ln" => f(F_LN),

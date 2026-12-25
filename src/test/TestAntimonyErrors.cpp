@@ -547,3 +547,31 @@ TEST(AntimonyErrors, defaultCompartmentFromItsSpecies)
   EXPECT_NE(std::string(getLastError()).find("circular"), std::string::npos);
   freeAll();
 }
+
+// The next model used to come back empty when an error was on the last line.
+TEST(AntimonyErrors, modelAfterErrorOnLastLine)
+{
+  clearPreviousLoads();
+  EXPECT_EQ(loadAntimonyString("a = 3; a part \"x\",\n"), -1);
+  clearPreviousLoads();
+  EXPECT_NE(loadAntimonyString("model *doc0()\n x := 1 + y; y = 2;\nend\n"), -1);
+  EXPECT_EQ(std::string(getMainModuleName()), "doc0");
+  freeAll();
+}
+
+// These used to be a syntax error, and were lost when read from SBML.
+TEST(AntimonyErrors, functionOfRational)
+{
+  for (const char* formula : {"exp(1/2)", "k*sqrt(-1/2)", "abs(2/-4)", "f(1/3)"}) {
+    clearPreviousLoads();
+    std::string model = std::string("function f(x) x*2 end; k = 3; a := ") + formula;
+    ASSERT_NE(loadAntimonyString(model.c_str()), -1) << getLastError();
+    std::string sbml = getSBMLString(NULL);
+    clearPreviousLoads();
+    ASSERT_NE(loadSBMLString(sbml.c_str()), -1) << getLastError();
+    std::string text = getAntimonyString(NULL);
+    std::string expected = std::string("a := ") + formula + ";";
+    EXPECT_NE(text.find(expected), std::string::npos) << text;
+  }
+  freeAll();
+}

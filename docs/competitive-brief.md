@@ -17,6 +17,7 @@ Date: 2026-12-24, with the outcome added on 2026-12-25. Decision: what this fork
 | Large models are slow without a layout, too | None, see [bngsim 1951](https://github.com/lanl/bngsim/issues/1951) | Rust fast path |
 | Charges of species are written as 0 for fbc versions 1 and 2 | None, found while testing | Fixed |
 | A layout in a submodel is lost, and repeated species nodes cause an endless loop | None, found while testing | Fixed |
+| `revertTo` damages models with conversion factors, and several models in one file lose settings | None, found while testing | Fixed |
 | CellML 2 | [86](https://github.com/sys-bio/antimony/issues/86) | Not done: needs a new library |
 | Matlab tab in the editor | [26](https://github.com/sys-bio/antimony/issues/26) | Not done |
 

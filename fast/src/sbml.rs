@@ -165,6 +165,8 @@ pub struct Product {
 pub struct Sbml {
     pub level: u8,
     pub version: u8,
+    /// Whether the formula that is read calls a function of the model.
+    pub called: bool,
     fbc: bool,
     groups: bool,
     pub has_history: bool,
@@ -362,6 +364,8 @@ const RDF: &[u8] = b"http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const BQBIOL: &[u8] = b"http://biomodels.net/biology-qualifiers/";
 const BQMODEL: &[u8] = b"http://biomodels.net/model-qualifiers/";
 const FBC: &[u8] = b"http://www.sbml.org/sbml/level3/version1/fbc/version2";
+const LAYOUT: &[u8] = b"http://www.sbml.org/sbml/level3/version1/layout/version1";
+const RENDER: &[u8] = b"http://www.sbml.org/sbml/level3/version1/render/version1";
 const GROUPS: &[u8] = b"http://www.sbml.org/sbml/level3/version1/groups/version1";
 
 const LISTS: [&[u8]; 11] = [
@@ -459,7 +463,7 @@ impl Model {
     /// Gives the id `s` its meaning. Antimony renames what it has a word for.
     fn declare(&mut self, s: u32, what: u8) -> R<()> {
         let x = &mut self.syms[s as usize];
-        if x.qual != D_NONE || (x.kind != T_WORD && what != D_FUNC) {
+        if x.qual != D_NONE {
             bail!();
         }
         x.qual = what;
@@ -467,20 +471,49 @@ impl Model {
             return Ok(());
         }
         let b = self.sym_name(s);
-        // Names that Antimony makes up, or that stand for a unit.
+        // Names that Antimony makes up.
         let odd = match b[0] {
             b'_' => matches!(b, [_, b'I' | b'R', b'0'..=b'9', ..]) || b == b"_objective",
-            b'l' => b == b"length" && what != D_UNIT,
-            b'a' => b == b"area" && what != D_UNIT,
-            b'v' => b == b"volume" && what != D_UNIT,
-            b's' => b == b"substance" && what != D_UNIT,
             b'd' => b == b"default_compartment" && what != D_COMP,
-            b'e' => b == b"extent" && what != D_UNIT,
-            b't' => b == b"time_unit" && what != D_UNIT,
             _ => false,
         };
-        if odd || is_kind(b) || b.ends_with(b"_fluxBounds") {
+        if odd || is_kind(b) || b.ends_with(b"_fluxBounds") || (what == D_OTHER && self.taken(s, what)?) {
             bail!();
+        }
+        Ok(())
+    }
+
+    /// Whether Antimony has a meaning for the id `s`, and so renames it.
+    fn taken(&self, s: u32, what: u8) -> R<bool> {
+        let x = &self.syms[s as usize];
+        match x.kind {
+            T_WORD => {
+                let b = self.sym_name(s);
+                Ok(what != D_UNIT && (crate::units::MODEL_UNITS.contains(&b) || b == b"exponentialE"))
+            }
+            // Antimony forgets these, and cannot read its own text again.
+            T_KW if matches!(x.arg as u32, K_AFTER | K_UNIT | K_SUBST | K_CONSTRAINT | K_MAXIMIZE | K_MINIMIZE) => bail!(),
+            _ => Ok(true),
+        }
+    }
+
+    /// `Module::FixNames`. All that refers to an id does so by its symbol, so
+    /// a new name for that is enough.
+    pub fn fix_names(&mut self) -> R<()> {
+        for s in 0..self.syms.len() as u32 {
+            let what = self.syms[s as usize].qual;
+            if !matches!(what, D_COMP | D_SPEC | D_PARAM | D_RXN | D_UNIT) || !self.taken(s, what)? {
+                continue;
+            }
+            let mut name = self.sym_name(s).to_vec();
+            name.extend_from_slice(if what == D_UNIT { b"_unit" } else { b"_" });
+            let count = self.syms.len();
+            let new = self.intern_new(&name) as usize;
+            if new < count {
+                bail!();
+            }
+            self.syms[s as usize].name = self.syms[new].name;
+            self.syms[s as usize].kind = T_WORD;
         }
         Ok(())
     }
@@ -874,19 +907,23 @@ impl Model {
             bail!();
         }
         self.prefixes()?;
-        let mut core: &[u8] = b"";
+        let mut uri = Str::default();
         let (mut level, mut version) = (0, 0);
         for a in &self.x.attrs {
             match self.b(a.name) {
-                b"xmlns" => core = self.b(a.val),
+                b"xmlns" => uri = a.val,
                 b"level" => level = self.integer(a.val)?,
                 b"version" => version = self.integer(a.val)?,
                 _ => {}
             }
         }
+        let core = self.b(uri);
         let known = match (level, version) {
             (2, 1) => core == b"http://www.sbml.org/sbml/level2",
+            (2, 2) => core == b"http://www.sbml.org/sbml/level2/version2",
+            (2, 3) => core == b"http://www.sbml.org/sbml/level2/version3",
             (2, 4) => core == b"http://www.sbml.org/sbml/level2/version4",
+            (2, 5) => core == b"http://www.sbml.org/sbml/level2/version5",
             (3, 1) => core == b"http://www.sbml.org/sbml/level3/version1/core",
             (3, 2) => core == b"http://www.sbml.org/sbml/level3/version2/core",
             _ => false,
@@ -904,12 +941,18 @@ impl Model {
                 b"xmlns" | b"level" | b"version" => {}
                 b"fbc:required" if self.b(a.val) == b"false" => needs_fbc = true,
                 b"groups:required" if self.b(a.val) == b"false" => needs_groups = true,
+                // How a model is drawn. Nothing in a model may use them here.
+                b"layout:required" | b"render:required" if self.b(a.val) == b"false" => {}
                 n if n.starts_with(b"xmlns:") => {
                     let (p, u) = (&n[6..], self.b(a.val));
                     if u.starts_with(b"http://www.sbml.org/sbml/level") {
                         match p {
                             b"fbc" if u == FBC && level == 3 => self.sb.fbc = true,
                             b"groups" if u == GROUPS && level == 3 => self.sb.groups = true,
+                            b"layout" if u == LAYOUT && level == 3 => {}
+                            b"render" if u == RENDER && level == 3 => {}
+                            // Another name for what all is in anyway.
+                            b"sbml" if u == self.b(uri) => {}
                             _ => bail!(),
                         }
                     }
@@ -977,24 +1020,25 @@ impl Model {
         self.id = self.syms[o.id as usize].name;
         let mut more = self.info(&mut o)?;
         self.sb.model = Some(o);
-        let mut next = 0;
+        // The first list that may come next, and which ones of the packages
+        // were read: those may be anywhere.
+        let (mut next, mut fbc, mut groups) = (0, [false; 2], self.sb.groups);
         while more {
-            let at = match LISTS[next..].iter().position(|l| *l == self.tag()) {
-                Some(i) => next + i,
-                None if self.sb.groups && self.tag() == b"groups:listOfGroups" => {
+            let at = match LISTS.iter().position(|l| *l == self.tag()) {
+                Some(i) if i >= 9 && self.sb.fbc && !std::mem::replace(&mut fbc[i - 9], true) => i,
+                Some(i) if i < 9 && i >= next => {
+                    next = i + 1;
+                    i
+                }
+                None if self.tag() == b"groups:listOfGroups" && std::mem::take(&mut groups) => {
+                    self.package_again();
                     self.groups()?;
                     more = self.child()?;
-                    if more {
-                        bail!();
-                    }
-                    break;
+                    continue;
                 }
-                None => bail!(),
+                _ => bail!(),
             };
-            next = at + 1;
-            if at >= 9 && !self.sb.fbc {
-                bail!();
-            }
+            self.package_again();
             if at != 9 {
                 // Notes on lists are lost; leave them to the C++ code.
                 if self.x.empty || !self.x.attrs.is_empty() {
@@ -1013,6 +1057,9 @@ impl Model {
                 self.objectives()?;
             }
             more = self.child()?;
+        }
+        if self.sb.fluxes.iter().any(|f| self.syms[f.0 as usize].qual != D_RXN) {
+            bail!();
         }
         self.end_of(b"model")
     }
@@ -1074,7 +1121,8 @@ impl Model {
         }
         self.declare(o.id, D_UNIT)?;
         // Antimony has its own idea of what such a unit is called.
-        if crate::units::fixed_name(self.sym_name(o.id)) != self.sym_name(o.id) {
+        let b = self.sym_name(o.id);
+        if !self.taken(o.id, D_UNIT)? && crate::units::fixed_name(b) != b {
             bail!();
         }
         if !self.info(&mut o)? || self.tag() != b"listOfUnits" || self.x.empty || !self.x.attrs.is_empty() {
@@ -1153,6 +1201,7 @@ impl Model {
             b"volume" => &[(b"litre", 1.0), (b"metre", 3.0), (b"dimensionless", 1.0)],
             b"area" => &[(b"metre", 2.0), (b"dimensionless", 1.0)],
             b"length" => &[(b"metre", 1.0), (b"dimensionless", 1.0)],
+            b"time" => &[(b"second", 1.0), (b"dimensionless", 1.0)],
             _ => return Ok(()),
         };
         if to - from != 1 || !self.is_like(self.sb.elems[from as usize], like) {
@@ -1182,7 +1231,7 @@ impl Model {
             return Ok(());
         }
         let builtin = self.sb.level == 2 && matches!(b, b"substance" | b"volume" | b"area" | b"length");
-        if !is_kind(b) || builtin || crate::units::fixed_name(b) != b {
+        if self.syms[s as usize].qual != D_NONE || !is_kind(b) || builtin || crate::units::fixed_name(b) != b {
             bail!();
         }
         if !like.is_empty() && !like.iter().any(|(k, x)| *k == b && *x == 1.0) {
@@ -1432,6 +1481,7 @@ impl Model {
         }
         self.declare(r.o.id, D_RXN)?;
         let mut more = self.info(&mut r.o)?;
+        more = self.genes_of(&mut r, more)?;
         for (i, list) in [&b"listOfReactants"[..], b"listOfProducts", b"listOfModifiers"].iter().enumerate() {
             if more && self.tag() == *list {
                 if self.x.empty || !self.x.attrs.is_empty() {
@@ -1466,7 +1516,19 @@ impl Model {
             more = self.child()?;
         }
         r.l1 = self.sb.locals.len() as u32;
-        if more && self.sb.fbc && self.tag() == b"fbc:geneProductAssociation" {
+        more = self.genes_of(&mut r, more)?;
+        if more {
+            bail!();
+        }
+        self.end_of(b"reaction")?;
+        self.sb.reactions.push(r);
+        Ok(())
+    }
+
+    /// This may come before or after what is in SBML itself.
+    fn genes_of(&mut self, r: &mut Reaction, more: bool) -> R<bool> {
+        if more && self.sb.fbc && r.gpa == NONE && self.tag() == b"fbc:geneProductAssociation" {
+            self.package_again();
             let mut o = OBJ;
             for i in 0..self.x.attrs.len() {
                 self.common(self.x.attrs[i], &mut o)?;
@@ -1478,14 +1540,9 @@ impl Model {
             self.end_of(b"fbc:geneProductAssociation")?;
             r.gpa = self.sb.gpas.len() as u32;
             self.sb.gpas.push((o, root));
-            more = self.child()?;
+            return self.child();
         }
-        if more {
-            bail!();
-        }
-        self.end_of(b"reaction")?;
-        self.sb.reactions.push(r);
-        Ok(())
+        Ok(more)
     }
 
     fn species_reference(&mut self) -> R<()> {
@@ -1563,6 +1620,9 @@ impl Model {
             if self.tag() != list || self.x.empty || !self.x.attrs.is_empty() {
                 bail!();
             }
+            if self.taken(r.o.id, D_RXN)? {
+                bail!();
+            }
             let rxn = self.syms[r.o.id as usize].name;
             let mut name = std::mem::take(&mut self.scratch);
             name.clear();
@@ -1576,7 +1636,7 @@ impl Model {
                 }
                 let mut q = self.quantity(item, false)?;
                 let s = q.o.id;
-                if self.syms[s as usize].kind != T_WORD || is_kind(self.sym_name(s)) {
+                if self.taken(s, D_LOCAL)? || is_kind(self.sym_name(s)) {
                     bail!();
                 }
                 name.truncate(stem);
@@ -1628,7 +1688,7 @@ impl Model {
         let mut seen = !l3;
         for i in 0..self.x.attrs.len() {
             let a = self.x.attrs[i];
-            if self.b(a.name) == b"useValuesFromTriggerTime" && (l3 || self.sb.version == 4) {
+            if self.b(a.name) == b"useValuesFromTriggerTime" && (l3 || self.sb.version >= 4) {
                 e.from_trig = self.bool(a.val)?;
                 seen = true;
             } else {
@@ -1789,6 +1849,17 @@ impl Model {
         Ok(())
     }
 
+    /// Many programs declare the namespace of a package at each of its elements.
+    fn package_again(&mut self) {
+        let mut attrs = std::mem::take(&mut self.x.attrs);
+        attrs.retain(|a| match self.b(a.name) {
+            b"xmlns:fbc" => self.b(a.val) != FBC,
+            b"xmlns:groups" => self.b(a.val) != GROUPS,
+            _ => true,
+        });
+        self.x.attrs = attrs;
+    }
+
     fn objectives(&mut self) -> R<()> {
         let active = self.sole_attr(b"fbc:activeObjective")?;
         let active = self.sid(active)?;
@@ -1832,7 +1903,7 @@ impl Model {
                 }
                 Ok(true)
             })?;
-            if rxn == NONE || !c.set || self.syms[rxn as usize].qual != D_RXN || f.id != NONE {
+            if rxn == NONE || !c.set || f.id != NONE {
                 bail!();
             }
             self.no_info(b"fbc:fluxObjective")?;

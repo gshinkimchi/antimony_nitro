@@ -258,6 +258,8 @@ impl Model {
                 if self.tk.k != T_WORD {
                     bail!();
                 }
+            } else if self.tk.k != b')' {
+                bail!();
             }
         }
         self.next()?;

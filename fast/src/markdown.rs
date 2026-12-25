@@ -196,7 +196,7 @@ impl Model {
         h.end(b"notes", false);
         let from = self.html.len();
         let mut md = std::mem::take(&mut self.md);
-        let r = convert(&h.out, &mut md).and_then(|_| tidy(&md, &mut self.html));
+        let r = convert(&h.out, &mut md).map(|_| tidy(&md, &mut self.html));
         self.md = md;
         self.scratch = h.out;
         r?;
@@ -215,6 +215,7 @@ struct Converter<'a> {
     last: u8,
     last_but_one: u8,
     code: bool,
+    pre: bool,
     list: bool,
     ordered: bool,
     number: u8,
@@ -247,6 +248,7 @@ fn convert(html: &[u8], md: &mut Vec<u8>) -> R<()> {
         last: 0,
         last_but_one: 0,
         code: false,
+        pre: false,
         list: false,
         ordered: false,
         number: 0,
@@ -448,9 +450,28 @@ impl<'a> Converter<'a> {
                     self.put(b"\n");
                 }
             }
+            b"pre" => {
+                if self.list {
+                    bail!();
+                }
+                self.pre = true;
+                if self.last != b'\n' {
+                    self.put(b"\n");
+                }
+                if self.last_but_one != b'\n' {
+                    self.put(b"\n");
+                }
+                self.put(b"```");
+            }
             b"code" => {
                 self.code = true;
-                self.put(b"`");
+                if !self.pre {
+                    self.put(b"`");
+                } else if t == b"code" {
+                    self.put(b"\n");
+                } else {
+                    bail!();
+                }
             }
             b"hr" => self.put(b"\n---\n"),
             b"notes" | b"body" | b"span" | b"sup" | b"sub" | b"small" | b"big" | b"tt" | b"font" | b"center"
@@ -519,9 +540,15 @@ impl<'a> Converter<'a> {
                     self.put(b"\n");
                 }
             }
+            b"pre" => {
+                self.pre = false;
+                self.put(b"```\n");
+            }
             b"code" => {
                 self.code = false;
-                self.put(b"`");
+                if !self.pre {
+                    self.put(b"`");
+                }
             }
             _ => {}
         }
@@ -533,31 +560,32 @@ fn space(c: &u8) -> bool {
 }
 
 /// `CleanUpMarkdown`, then `trimAndRemoveDoubleSpaces`, appended to `out`.
-fn tidy(md: &[u8], out: &mut Vec<u8>) -> R<()> {
+fn tidy(md: &[u8], out: &mut Vec<u8>) {
     let from = out.len();
     let mut blank = 0;
+    let mut code = false;
     let mut lines = md.split(|c| *c == b'\n').peekable();
     while let Some(mut l) = lines.next() {
         if lines.peek().is_none() && l.is_empty() {
             break;
         }
-        if l.starts_with(b"```") || l.starts_with(b"~~~") {
-            bail!();
-        }
-        if !l.starts_with(b"\t") {
+        code ^= l.starts_with(b"```") || l.starts_with(b"~~~");
+        if !code && !l.starts_with(b"\t") {
             l = &l[l.iter().position(|c| !space(c)).unwrap_or(l.len())..];
         }
-        if !l.ends_with(b"  ") {
+        if !code && !l.ends_with(b"  ") {
             l = &l[..l.iter().rposition(|c| !space(c)).map_or(0, |i| i + 1)];
         }
-        if l.is_empty() {
+        if !code && l.is_empty() {
             if blank < 2 && out.len() > from {
                 out.push(b'\n');
                 blank += 1;
             }
             continue;
         }
-        blank = 0;
+        if !code {
+            blank = 0;
+        }
         let mut i = 0;
         while i < l.len() {
             if l[i] == b'&' {
@@ -589,16 +617,19 @@ fn tidy(md: &[u8], out: &mut Vec<u8>) -> R<()> {
         (b"\t\t  ", b"\t\t"),
     ];
     for (what, with) in FIXES {
-        if out[from..].windows(what.len()).any(|w| w == what) {
-            let fixed = replace(&out[from..], what, with);
-            out.truncate(from);
-            out.extend_from_slice(&fixed);
-        }
+        replace_all(out, from, what, with);
     }
+    trim(out, from);
+    if replace_all(out, from, b"```", b"") {
+        trim(out, from);
+        replace_all(out, from, b"```", b"");
+    }
+}
+
+/// Most of `trimAndRemoveDoubleSpaces`, for what is in `out` after `from`.
+/// Antimony calls that twice, and it also removes "```".
+fn trim(out: &mut Vec<u8>, from: usize) {
     let t = &out[from..];
-    if t.windows(3).any(|w| w == b"```") {
-        bail!();
-    }
     let a = from + t.iter().position(|c| !space(c)).unwrap_or(t.len());
     let b = out.iter().rposition(|c| !space(c)).map_or(a, |i| i + 1).max(a);
     let mut to = from;
@@ -609,7 +640,16 @@ fn tidy(md: &[u8], out: &mut Vec<u8>) -> R<()> {
         }
     }
     out.truncate(to);
-    Ok(())
+}
+
+fn replace_all(out: &mut Vec<u8>, from: usize, what: &[u8], with: &[u8]) -> bool {
+    let found = out[from..].windows(what.len()).any(|w| w == what);
+    if found {
+        let new = replace(&out[from..], what, with);
+        out.truncate(from);
+        out.extend_from_slice(&new);
+    }
+    found
 }
 
 fn replace(b: &[u8], what: &[u8], with: &[u8]) -> Vec<u8> {
