@@ -14,8 +14,10 @@
 #ifndef FASTPATH_H
 #define FASTPATH_H
 
+#include <cstddef>
 #include <map>
 #include <string>
+#include "libutil.h"
 
 class FastPath
 {
@@ -31,8 +33,11 @@ public:
 
   //These return NULL if only the C++ code can answer.
   const char* GetMainModuleName();
-  char* GetSBML(const char* moduleName); //To be freed with 'free'
-  char* GetAntimony(const char* moduleName); //To be freed with 'free'
+  //What they return is to be freed with 'free', unless there is a 'place'.  That
+  // function then provides the memory, and only text that is all ASCII goes there.
+  typedef char* (*Place)(size_t size);
+  char* GetSBML(const char* moduleName, Place place = NULL);
+  char* GetAntimony(const char* moduleName, Place place = NULL);
 
   void BuildModules();
   //Returns true if this file handle belonged to a model without Modules (which it now has).
@@ -65,6 +70,13 @@ private:
 };
 
 extern FastPath g_fastpath;
+
+//For the Python binding:  'getSBMLString' and 'getAntimonyString' without another
+// copy of the text.  They return false if those functions must be used instead.
+extern "C" {
+  LIB_EXTERN bool placeSBMLString(const char* moduleName, FastPath::Place place);
+  LIB_EXTERN bool placeAntimonyString(const char* moduleName, FastPath::Place place);
+}
 
 //The registry, after making sure that it has the Modules of the current model.
 class Registry& RegistryWithModules();

@@ -12,6 +12,12 @@ fn leak(s: &str) -> &'static str {
     Box::leak(s.to_string().into_boxed_str())
 }
 
+fn whole(text: antimony_fast::split::Pieces) -> Vec<u8> {
+    let mut text = text.join();
+    text.pop();
+    text
+}
+
 type Load = fn(&mut Model, &[u8]) -> Result<(), &'static str>;
 type Write = fn(&Model, Vec<u8>) -> Result<Vec<u8>, &'static str>;
 
@@ -20,9 +26,9 @@ fn main() {
     let from_sbml = args.first().is_some_and(|a| a == "--from-sbml");
     let (load, write): (Load, Write) = if from_sbml {
         args.remove(0);
-        (Model::load_sbml, |m, o| Ok(m.antimony(b"// Created by libAntimony v3.3.0\n", o)))
+        (Model::load_sbml, |m, o| Ok(whole(m.antimony(b"// Created by libAntimony v3.3.0\n", o))))
     } else {
-        (Model::load, |m, o| m.sbml(HEADER, o))
+        (Model::load, |m, o| m.sbml(HEADER, o).map(whole))
     };
     if let Ok(n) = std::env::var("SPLIT") {
         antimony_fast::split::PART.store(n.parse().unwrap(), std::sync::atomic::Ordering::Relaxed);

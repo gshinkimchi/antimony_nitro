@@ -228,7 +228,7 @@ os.chdir(__oldir)
 # Large models are large strings, so where Python allows it they go to the
 # library and come back without another copy as bytes in between.
 try:
-   from ctypes import c_void_p, py_object, pythonapi
+   from ctypes import CFUNCTYPE, c_size_t, c_ssize_t, c_uint32, c_void_p, py_object, pythonapi
    __as_utf8 = pythonapi.PyUnicode_AsUTF8AndSize
    __as_utf8.restype = c_void_p
    __as_utf8.argtypes = (py_object, c_void_p)
@@ -237,6 +237,21 @@ try:
    __text.argtypes = (c_void_p, )
    class __Utf8(c_char_p):
       pass
+   __new_text = pythonapi.PyUnicode_New
+   __new_text.restype = py_object
+   __new_text.argtypes = (c_ssize_t, c_uint32)
+   __Place = CFUNCTYPE(c_void_p, c_size_t)
+   def __placed(function, moduleName):
+      #The library writes into a new string, or not at all.
+      text = []
+      def place(size):
+         text.append(__new_text(size, 127))
+         return __as_utf8(text[0], None)
+      return text[0] if function(moduleName, __Place(place)) else None
+   __antLib.placeSBMLString.restype = c_bool
+   __antLib.placeSBMLString.argtypes = (c_char_p, __Place)
+   __antLib.placeAntimonyString.restype = c_bool
+   __antLib.placeAntimonyString.argtypes = (c_char_p, __Place)
    def __utf8(text):
       ret = __Utf8(__as_utf8(text, None))
       ret.text = text #The characters live as long as the string does.
@@ -245,6 +260,8 @@ except (ImportError, AttributeError):
    from ctypes import c_void_p, string_at
    def __utf8(text):
       return text.encode('utf-8')
+   def __placed(function, moduleName):
+      return None
    def __text(pointer):
       return string_at(pointer).decode('utf-8')
 
@@ -410,6 +427,10 @@ def writeFunctions(libfile, functions):
          createPointerBody(libfile, funcid, function)
          continue
       hasret = function["ret"] == c_char_p
+      if funcid in ("getSBMLString", "getAntimonyString"):
+         libfile.write(iblock + "text = __placed(__antLib.place" + funcid[3:] + ", moduleName)\n")
+         libfile.write(iblock + "if text is not None:\n")
+         libfile.write(iblock + iblock + "return text\n")
       if hasret:
          libfile.write(iblock + "ret = ")
       elif function["ret"] == None:

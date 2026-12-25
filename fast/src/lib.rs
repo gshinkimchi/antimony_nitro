@@ -23,6 +23,7 @@ pub mod write;
 pub mod xml;
 
 pub use model::{Model, R};
+use split::Pieces;
 
 impl Model {
     pub fn load(&mut self, text: &[u8]) -> R<()> {
@@ -55,23 +56,26 @@ impl Model {
     }
 
     /// The Antimony of a model that `load_sbml` read.
-    pub fn antimony(&self, header: &[u8], mut buffer: Vec<u8>) -> Vec<u8> {
+    pub fn antimony(&self, header: &[u8], mut buffer: Vec<u8>) -> Pieces {
         buffer.clear();
         buffer.extend_from_slice(header);
         antimony::write(self, buffer)
     }
 
-    pub fn sbml(&self, header: &[u8], buffer: Vec<u8>) -> R<Vec<u8>> {
+    pub fn sbml(&self, header: &[u8], buffer: Vec<u8>) -> R<Pieces> {
         write::write(self, header, buffer)
     }
 }
 
 /// The interface that `src/fastpath.cpp` uses.
 mod ffi {
+    use crate::split::Pieces;
     use crate::{Model, R};
     use std::alloc::{GlobalAlloc, Layout};
     use std::ffi::c_void;
-    use std::slice::from_raw_parts;
+    use std::mem::ManuallyDrop;
+    use std::ptr::null_mut;
+    use std::slice::{from_raw_parts, from_raw_parts_mut};
 
     extern "C" {
         fn malloc(n: usize) -> *mut c_void;
@@ -121,14 +125,27 @@ mod ffi {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or(Err("panic"))
     }
 
-    fn given(text: R<Vec<u8>>) -> *mut u8 {
-        match text {
-            Ok(mut out) => {
-                out.push(0);
-                std::mem::ManuallyDrop::new(out).as_mut_ptr()
-            }
-            Err(_) => std::ptr::null_mut(),
-        }
+    /// Gives memory for that many bytes, or null.
+    type Place = unsafe extern "C" fn(usize) -> *mut u8;
+
+    /// Runs `write` and gives its text, with a zero after it, in new memory.
+    /// Or without the zero in the memory that `place` gives, if all is ASCII.
+    /// Null if that cannot be.
+    unsafe fn given(m: &Model, place: Option<Place>, write: impl FnOnce(Vec<u8>) -> R<Pieces>) -> *mut u8 {
+        // A larger model is written in pieces.
+        let buffer = || Vec::with_capacity(4 * m.n.min(1 << 18) + 4096);
+        let text = match place {
+            None => safely(|| Ok(ManuallyDrop::new(write(buffer())?.join()).as_mut_ptr())),
+            Some(_) if m.not_ascii => return null_mut(),
+            Some(place) => safely(|| {
+                let text = write(buffer())?;
+                let size = text.size();
+                let to = place(size);
+                let filled = !to.is_null() && text.copy_to(from_raw_parts_mut(to.cast(), size));
+                Ok(if filled { to } else { null_mut() })
+            }),
+        };
+        text.unwrap_or(null_mut())
     }
 
     /// # Safety
@@ -158,25 +175,36 @@ mod ffi {
         (*model).c_name.as_ptr()
     }
 
-    /// The SBML of the model, which the caller must `free`; null if only the
-    /// C++ code can write it.
+    /// The SBML of the model, which the caller must `free` unless `place` made
+    /// room for it. Null if only the C++ code can write it, or if it is not
+    /// ASCII and there is a `place`.
     ///
     /// # Safety
     /// As in C.
     #[no_mangle]
-    pub unsafe extern "C" fn antimony_fast_sbml(model: *const Model, header: *const u8, n: usize) -> *mut u8 {
+    pub unsafe extern "C" fn antimony_fast_sbml(
+        model: *const Model,
+        header: *const u8,
+        n: usize,
+        place: Option<Place>,
+    ) -> *mut u8 {
         let m = &*model;
-        given(safely(|| m.sbml(from_raw_parts(header, n), Vec::with_capacity(4 * m.n + 4096))))
+        given(m, place, |buffer| m.sbml(from_raw_parts(header, n), buffer))
     }
 
     /// The Antimony of a model that was loaded from SBML, which the caller
-    /// must `free`; null if only the C++ code can write it.
+    /// must `free` unless there is a `place`, as above.
     ///
     /// # Safety
     /// As in C.
     #[no_mangle]
-    pub unsafe extern "C" fn antimony_fast_antimony(model: *const Model, header: *const u8, n: usize) -> *mut u8 {
+    pub unsafe extern "C" fn antimony_fast_antimony(
+        model: *const Model,
+        header: *const u8,
+        n: usize,
+        place: Option<Place>,
+    ) -> *mut u8 {
         let m = &*model;
-        given(safely(|| Ok(m.antimony(from_raw_parts(header, n), Vec::with_capacity(m.n + 4096)))))
+        given(m, place, |buffer| Ok(m.antimony(from_raw_parts(header, n), buffer)))
     }
 }
