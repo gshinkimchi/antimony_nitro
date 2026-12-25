@@ -3,6 +3,7 @@
 
 use crate::bail;
 use crate::model::*;
+use std::borrow::Cow;
 
 /// Escapes text as libSBML does: an `&` that already starts an entity stays.
 pub fn escape(b: &[u8], out: &mut Vec<u8>) {
@@ -43,6 +44,17 @@ fn starts_entity(b: &[u8]) -> bool {
     false
 }
 
+fn has(b: &[u8], what: &[u8]) -> bool {
+    let mut i = 0;
+    loop {
+        i = find(b, i, |c| c == what[0]);
+        if i == b.len() || b[i..].starts_with(what) {
+            return i < b.len();
+        }
+        i += 1;
+    }
+}
+
 fn replace(b: &[u8], what: &[u8], with: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(b.len() + 16);
     let (mut from, mut i) = (0, 0);
@@ -65,17 +77,21 @@ fn replace(b: &[u8], what: &[u8], with: &[u8]) -> Vec<u8> {
 }
 
 /// `trimAndRemoveDoubleSpaces`
-fn tidy(b: &[u8]) -> Vec<u8> {
+fn tidy(b: &[u8]) -> Cow<'_, [u8]> {
     let space = |c: &u8| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c);
     let from = b.iter().position(|c| !space(c)).unwrap_or(b.len());
     let to = b.iter().rposition(|c| !space(c)).map_or(from, |i| i + 1);
-    let mut out = Vec::with_capacity(to - from);
-    for c in &b[from..to] {
+    let b = &b[from..to];
+    if !has(b, b"  ") && !has(b, b"```") {
+        return b.into();
+    }
+    let mut out = Vec::with_capacity(b.len());
+    for c in b {
         if *c != b' ' || out.last() != Some(&b' ') {
             out.push(*c);
         }
     }
-    replace(&out, b"```", b"")
+    replace(&out, b"```", b"").into()
 }
 
 /// `[text](url "title")`, from the `[` on: text, url, title and total length.
@@ -215,8 +231,12 @@ fn emphasis(b: &[u8]) -> bool {
     false
 }
 
-fn inline(line: &[u8]) -> R<Vec<u8>> {
-    if line.contains(&b'`') || line.windows(2).any(|w| w == b"![" || w == b"~~") {
+fn inline(line: &[u8]) -> R<Cow<'_, [u8]>> {
+    let marks = |c| (c == b'`') | (c == b'[') | (c == b'~') | (c == b'_') | (c == b'*');
+    if find(line, 0, marks) == line.len() {
+        return Ok(line.into());
+    }
+    if line.contains(&b'`') || has(line, b"![") || has(line, b"~~") {
         bail!();
     }
     let mut l = links(line.to_vec(), true);
@@ -227,7 +247,7 @@ fn inline(line: &[u8]) -> R<Vec<u8>> {
     if l.contains(&b'*') {
         l = italic(strong(l));
     }
-    Ok(l)
+    Ok(l.into())
 }
 
 /// Replays libSBML's XML writer, whose indentation depends on what came last.
@@ -237,8 +257,11 @@ struct Xml<'a> {
     in_start: bool,
     in_text: bool,
     skip: bool,
-    /// Per open element: whether it has text of its own.
-    open: Vec<(Vec<u8>, bool)>,
+    /// The names of the open elements, one after the other.
+    names: Vec<u8>,
+    /// Per open element: where its name starts, and whether it has text of its
+    /// own.
+    open: Vec<(usize, bool)>,
 }
 
 impl Xml<'_> {
@@ -260,8 +283,8 @@ impl Xml<'_> {
         }
         self.out.push(b'<');
         self.out.extend_from_slice(tag);
-        let name = tag.split(|c| *c == b' ').next().unwrap().to_vec();
-        self.open.push((name, false));
+        self.open.push((self.names.len(), false));
+        self.names.extend_from_slice(tag.split(|c| *c == b' ').next().unwrap());
     }
 
     fn text(&mut self, t: &[u8]) {
@@ -282,6 +305,7 @@ impl Xml<'_> {
         if self.in_start {
             self.in_start = false;
             self.out.extend_from_slice(b"/>");
+            self.names.truncate(name);
             return;
         }
         if self.in_text || text {
@@ -292,8 +316,9 @@ impl Xml<'_> {
             self.new_line();
         }
         self.out.extend_from_slice(b"</");
-        self.out.extend_from_slice(&name);
+        self.out.extend_from_slice(&self.names[name..]);
         self.out.push(b'>');
+        self.names.truncate(name);
     }
 
     /// One block of HTML as maddy writes it.
@@ -320,7 +345,7 @@ impl Xml<'_> {
             let tag = &h[i + 1..i + e];
             i += e + 1;
             if tag[0] == b'/' {
-                if self.open.last().map(|o| &o.0[..]) != Some(&tag[1..]) {
+                if self.open.last().map(|o| &self.names[o.0..]) != Some(&tag[1..]) {
                     bail!();
                 }
                 self.end();
@@ -383,25 +408,25 @@ fn row(line: &[u8], tag: &[u8], out: &mut Vec<u8>) -> R<()> {
 
 /// Adds the `<notes>` element for the pieces of text to `out`.
 pub fn write(pieces: &[&[u8]], depth: usize, out: &mut Vec<u8>) -> R<()> {
-    let joined = pieces.join(&b'\n');
+    let joined: Cow<[u8]> = if let [one] = pieces { (*one).into() } else { pieces.join(&b'\n').into() };
     if joined.iter().any(|c| *c < b' ' && *c != b'\n' && *c != b'\t') {
         bail!();
     }
-    if joined.contains(&0xef) && joined.windows(3).any(|w| w == [0xef, 0xbf, 0xbe] || w == [0xef, 0xbf, 0xbf]) {
+    if has(&joined, &[0xef, 0xbf, 0xbe]) || has(&joined, &[0xef, 0xbf, 0xbf]) {
         bail!();
     }
     let t = tidy(&joined);
-    if t.contains(&b'&') && t.windows(2).any(|w| w == b"&#") {
+    if has(&t, b"&#") {
         bail!();
     }
-    if t.is_empty() || t[0] == b'<' || t.windows(3).any(|w| w == b"\"\"\"") {
+    if t.is_empty() || t[0] == b'<' || has(&t, b"\"\"\"") {
         bail!();
     }
-    let t = if t.contains(&b'&') { replace(&replace(&t, b"&", b"&amp;"), b"&amp;amp;", b"&amp;") } else { t };
-    let t = if t.contains(&b'<') { replace(&t, b"<", b"&lt;") } else { t };
-    let t = if t.contains(&b'>') { replace(&t, b">", b"&gt;") } else { t };
+    let t = if t.contains(&b'&') { replace(&replace(&t, b"&", b"&amp;"), b"&amp;amp;", b"&amp;").into() } else { t };
+    let t = if t.contains(&b'<') { replace(&t, b"<", b"&lt;").into() } else { t };
+    let t = if t.contains(&b'>') { replace(&t, b">", b"&gt;").into() } else { t };
 
-    let mut x = Xml { out, indent: depth, in_start: false, in_text: false, skip: false, open: Vec::new() };
+    let mut x = Xml { out, indent: depth, in_start: false, in_text: false, skip: false, names: Vec::new(), open: Vec::new() };
     x.start(b"notes");
     x.start(b"body xmlns=\"http://www.w3.org/1999/xhtml\"");
     let mut block = Block::None;

@@ -109,12 +109,18 @@ void Registry::FreeFormulas()
   m_storedformulas.clear();
 }
 
-void Registry::ClearAll()
+void Registry::ClearModuleSets()
 {
   m_oldmodules.clear();
   m_oldmodulemaps.clear();
   m_olduserfunctions.clear();
   m_warnings.clear();
+  m_error.clear();
+}
+
+void Registry::ClearAll()
+{
+  ClearModuleSets();
   FreeVariables();
   FreeFormulas();
   ClearModules();

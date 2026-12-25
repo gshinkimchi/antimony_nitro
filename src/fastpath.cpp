@@ -13,6 +13,7 @@ FastPath g_fastpath;
 
 Registry& RegistryWithModules()
 {
+  g_fastpath.m_registryIsClear = false;
   g_fastpath.BuildModules();
   return g_registry;
 }
@@ -34,7 +35,8 @@ extern "C" {
 }
 
 FastPath::FastPath()
-  : m_model(antimony_fast_new())
+  : m_registryIsClear(false)
+  , m_model(antimony_fast_new())
   , m_current(0)
   , m_sbml(false)
 {
@@ -185,7 +187,7 @@ void FastPath::Build(long handle, const Source& source)
 
 #else //Without Rust, the C++ code does everything.
 
-FastPath::FastPath() : m_model(NULL), m_current(0), m_sbml(false) {}
+FastPath::FastPath() : m_registryIsClear(false), m_model(NULL), m_current(0), m_sbml(false) {}
 FastPath::~FastPath() {}
 long FastPath::LoadString(const char*) { return 0; }
 long FastPath::LoadFile(const char*) { return 0; }
