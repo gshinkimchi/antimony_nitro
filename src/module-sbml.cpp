@@ -2013,6 +2013,20 @@ void Module::fixFBCStrictIfNeeded(SBMLDocument* doc)
     }
 }
 
+//Whether the model says anything about how its elements (or groups of them) are drawn.
+bool Module::HasLayoutElementSettings() const
+{
+  if (!m_defaultLayouts.empty() || !m_speciesLayouts.empty() || !m_compartmentLayouts.empty() || !m_reactionLayouts.empty()) {
+    return true;
+  }
+  for (size_t v = 0; v < m_uniquevars.size(); v++) {
+    if (m_uniquevars[v]->GetSameVariable()->GetNumLayoutWrappers() > 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const SBMLDocument* Module::GetSBML(bool comp, bool layout)
 {
   const Model* mod = m_sbml.getModel();
@@ -3060,7 +3074,11 @@ void Module::CreateSBMLModel(bool comp, bool layout)
   }
 
   // Layout/Render!
-  if (m_autolayout.use) {
+  if (m_autolayout.use && !layout && !HasLayoutElementSettings()) {
+      //The whole layout would be generated, so there is nothing in it to validate.
+      m_sbmlNeedsLayout = true;
+  }
+  else if (m_autolayout.use) {
       LIBSBMLNETWORK_CPP_NAMESPACE::autorender(&m_sbml, m_autolayout.maxNumConnectedEdges);
       //LIBSBMLNETWORK_CPP_NAMESPACE::setUseNameAsTextLabel(&m_sbml, 0, m_autolayout.useNameAsTextLabel);
       //For some reason, the following line is REQUIRED; otherwise I get linking errors(!) about how 'autolayout' is missing.  WTF?? LS DEBUG  //...and now it's fine?

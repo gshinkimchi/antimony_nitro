@@ -98,8 +98,8 @@ private:
 
   libsbml::SBMLNamespaces m_sbmlnamespaces;
   libsbml::SBMLDocument m_sbml;
-  // True if m_sbml was built for validation only, and still needs the (slow)
-  // automatic layout before it can be exported.
+  // True if m_sbml was built for validation only, and still needs its layout
+  // before it can be exported.
   bool m_sbmlNeedsLayout;
   // Name -> variable lookup for GetVariableFromSymbol.  Only filled for the
   // duration of CreateSBMLModel, when no variable can be renamed or removed.
@@ -261,6 +261,7 @@ public:
   libsbml::SBMLDocument* CreateCheckedRoundTrip(bool comp);
   void  DiscardSBML(); //Forces the SBML to be recreated when next asked for.
   std::string DescribeSharedStoichiometry() const;
+  bool HasLayoutElementSettings() const;
   void  SetAssignmentFor(libsbml::Model* sbmlmod, const Variable* var, const std::map<const Variable*, Variable>& syncmap, bool comp, std::set<std::pair<std::string, const Variable*> > referencedVars);
   void  FindOrCreateLocalVersionOf(const Variable* var, libsbml::Model* sbmlmod);
   std::vector<const Variable*> GetSynchronizedVariablesFor(const Variable* var);
