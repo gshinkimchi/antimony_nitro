@@ -27,8 +27,7 @@ pub use model::{Model, R};
 impl Model {
     pub fn load(&mut self, text: &[u8]) -> R<()> {
         self.reset(text)?;
-        self.read_ahead();
-        self.parse()?;
+        self.parse_split()?;
         self.finish()?;
         self.c_name = [self.b(self.id), b"\0"].concat();
         Ok(())
