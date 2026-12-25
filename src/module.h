@@ -115,6 +115,8 @@ private:
   std::vector<LayoutWrapper*>  m_speciesLayouts;
   std::vector<LayoutWrapper*>  m_compartmentLayouts;
   std::vector<LayoutWrapper*>  m_reactionLayouts;
+  void DeleteLayouts();
+  void CopyLayoutsFrom(const Module& src);
 
 #ifndef NCELLML
   ObjRef<iface::cellml_api::Model> m_cellmlmodel;

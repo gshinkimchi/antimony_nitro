@@ -1416,3 +1416,44 @@ TEST(AntimonyAPI, test_warnings)
 
 
   //LIB_EXTERN void setBareNumbersAreDimensionless(bool dimensionless);
+
+// Reverting to a hierarchical model used to remove its conversion factors a second time,
+// and to lose the definitions of its submodels.
+TEST(AntimonyAPI, revertToHierarchicalModel)
+{
+  clearPreviousLoads();
+  long first = loadSBMLFile((TestDataDirectory + "from-libsbml/test49.xml").c_str());
+  ASSERT_NE(first, -1) << getLastError();
+  std::string flat = getSBMLString("doc0"), comp = getCompSBMLString("doc0"), ant = getAntimonyString("doc0");
+  EXPECT_NE(comp.find("<comp:modelDefinition"), std::string::npos);
+  ASSERT_NE(loadAntimonyString("model other(); S3->S4; 1; end"), -1);
+  for (int again=0; again<2; again++) {
+    ASSERT_TRUE(revertTo(first)) << getLastError();
+    EXPECT_EQ(flat, getSBMLString("doc0"));
+    EXPECT_EQ(comp, getCompSBMLString("doc0"));
+    EXPECT_EQ(ant, getAntimonyString("doc0"));
+  }
+  clearPreviousLoads();
+  freeAll();
+}
+
+// Every model but the last in a file used to lose these.
+TEST(AntimonyAPI, settingsOfEarlierModels)
+{
+  const std::string settings =
+    "model A(); S1->S2; k; k=1; S1=3; x=2; const x; model.conversionFactor = x;"
+    " species.fillColor = red; reaction.lineColor = green; end\n";
+  clearPreviousLoads();
+  ASSERT_NE(loadAntimonyString(settings.c_str()), -1) << getLastError();
+  std::string alone = getAntimonyString("A");
+  EXPECT_NE(alone.find("model.conversionFactor = x"), std::string::npos);
+  EXPECT_NE(alone.find("reaction.lineColor = green"), std::string::npos);
+  clearPreviousLoads();
+  ASSERT_NE(loadAntimonyString((settings + "model B(); end\nmodel C(); end\nmodel D(); end\n").c_str()), -1) << getLastError();
+  std::string together = getAntimonyString("A");
+  EXPECT_NE(together.find("model.conversionFactor = x"), std::string::npos);
+  EXPECT_NE(together.find("reaction.lineColor = green"), std::string::npos);
+  EXPECT_NE(std::string(getSBMLString("A")).find("conversionFactor=\"x\""), std::string::npos);
+  clearPreviousLoads();
+  freeAll();
+}
