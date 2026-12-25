@@ -248,10 +248,33 @@ const string truncatedDistribToSBML(const string& formula)
   return newform;
 }
 
+//libSBML reads '(1/2)' as one rational number, even in 'exp(1/2)', and then has no arguments for 'exp'.
+// A space after the parenthesis prevents that.
+static void separateRationalsFromFunctions(string& formula)
+{
+  for (size_t open = formula.find('(', 1); open != string::npos; open = formula.find('(', open+1)) {
+    if (!isalnum((unsigned char)formula[open-1]) && formula[open-1] != '_') continue;
+    size_t at = open+1;
+    char expected[] = {'/', ')'};
+    bool rational = true;
+    for (size_t part = 0; part < 2 && rational; part++) {
+      if (formula[at] == '-') at++;
+      size_t digits = at;
+      while (at < formula.size() && isdigit((unsigned char)formula[at])) at++;
+      rational = at > digits && at < formula.size() && formula[at] == expected[part];
+      at++;
+    }
+    if (rational) {
+      formula.insert(open+1, " ");
+    }
+  }
+}
+
 ASTNode* parseStringToASTNode(const string& formula)
 {
   string newform = pythonToCBooleans(formula);
   newform = truncatedDistribToSBML(newform);
+  separateRationalsFromFunctions(newform);
   L3ParserSettings l3ps;
   l3ps.setParseCollapseMinus(true);
   l3ps.setParseLog(L3P_PARSE_LOG_AS_LN);

@@ -106,9 +106,39 @@ impl Model {
     /// Reads the rest of the element `math`.
     pub fn math(&mut self) -> R<u32> {
         self.math_start()?;
+        let from = self.nodes.len();
+        self.sb.called = false;
         let n = self.math_node(0)?;
         self.end_of(b"math")?;
+        for d in &self.nodes[from..] {
+            // libSBML takes `1/2` for a rational number. Antimony loses those
+            // in `exp(1/2)`, or next to a function that it writes out.
+            let k = match d.op {
+                N_DIV if self.sb.called => d,
+                N_LOG | N_ROOT => &self.nodes[d.b as usize],
+                op if op >= N_ABS && d.n == 1 => &self.nodes[d.a as usize],
+                _ => continue,
+            };
+            if k.op == N_DIV && self.is_whole(k.a) && self.is_whole(k.b) {
+                bail!();
+            }
+        }
         Ok(n)
+    }
+
+    /// Whether this is a number that is written without a point or an exponent.
+    fn is_whole(&self, mut n: u32) -> bool {
+        while self.nodes[n as usize].op == N_MINUS && self.nodes[n as usize].n == 1 {
+            n = self.nodes[n as usize].a;
+        }
+        matches!(self.nodes[n as usize].op, N_INT | N_REAL)
+            && self.b(self.literal(n)).iter().all(|c| c.is_ascii_digit())
+    }
+
+    /// The text of a number.
+    fn literal(&self, n: u32) -> Str {
+        let d = self.nodes[n as usize];
+        Str { off: d.a, len: d.b }
     }
 
     fn math_start(&mut self) -> R<()> {
@@ -345,11 +375,23 @@ impl Model {
         }
     }
 
-    /// Reads the arguments up to the end of the element `of`.
-    fn arguments(&mut self, depth: u32) -> R<(u16, u32, u32)> {
+    /// Reads the arguments up to an end tag. `call` is for those of the
+    /// model's own functions.
+    fn arguments(&mut self, depth: u32, call: bool) -> R<(u16, u32, u32)> {
         let (mut n, mut first, mut last) = (0u16, NONE, NONE);
         while self.child()? {
+            let number = self.b(self.x.name) == b"cn";
             let k = self.math_node(depth + 1)?;
+            if call && self.nodes[k as usize].op == N_REAL {
+                // Antimony writes these anew. If it is what another function
+                // gives, that depends on which one it looks at first.
+                let old = self.literal(k);
+                let s = self.decimal(old)?.1;
+                if !number && self.b(s) != self.b(old) {
+                    bail!();
+                }
+                (self.nodes[k as usize].a, self.nodes[k as usize].b) = (s.off, s.len);
+            }
             if n == 0 {
                 first = k;
             } else {
@@ -374,7 +416,7 @@ impl Model {
             None => match self.b(name) {
                 b"ci" => {
                     let f = self.ci()?;
-                    let (n, first, _) = self.arguments(depth)?;
+                    let (n, first, _) = self.arguments(depth, true)?;
                     self.end_of(b"apply")?;
                     return self.inlined(f, n, first);
                 }
@@ -382,7 +424,7 @@ impl Model {
                     if self.csymbol()? != b"http://www.sbml.org/sbml/symbols/delay" {
                         bail!();
                     }
-                    let (n, a, b) = self.arguments(depth)?;
+                    let (n, a, b) = self.arguments(depth, false)?;
                     self.end_of(b"apply")?;
                     if n != 2 {
                         bail!();
@@ -401,7 +443,7 @@ impl Model {
         if op == N_LOG || op == N_ROOT {
             return self.log_or_root(op, depth);
         }
-        let (n, a, b) = self.arguments(depth)?;
+        let (n, a, b) = self.arguments(depth, false)?;
         self.end_of(b"apply")?;
         let good = match op {
             N_PLUS | N_TIMES | N_AND | N_OR | N_XOR => n >= 2,
@@ -461,7 +503,7 @@ impl Model {
                 bail!();
             }
             done = count == 1;
-            let (k, a, b) = self.arguments(depth)?;
+            let (k, a, b) = self.arguments(depth, false)?;
             if k != count {
                 bail!();
             }
@@ -486,6 +528,7 @@ impl Model {
         if self.syms[f as usize].qual != D_FUNC {
             bail!();
         }
+        self.sb.called = true;
         let l = self.sb.lambdas[self.syms[f as usize].var as usize];
         if l.b1 - l.b0 != n as u32 {
             bail!();

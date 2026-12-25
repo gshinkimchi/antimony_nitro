@@ -11,6 +11,15 @@ All of them need a Python with the official package (`pip install antimony==3.3.
 
 This runs Antimony's own benchmark, `src/test/runtime_evaluation/evaluation.py`, without any change: ten large BioModels, ten rounds, both directions. It needs `pandas` and `matplotlib`, and about 2.5 GB of memory with the official package. Results are in [docs/results.md](../docs/results.md).
 
+The other models of this repository, and a model with an automatic layout:
+
+```bash
+python small.py original.json
+PYTHONPATH=PKG python small.py fork.json
+python small.py --compare original.json fork.json
+python layout.py 300
+```
+
 ## Same output
 
 Random edits of the models in this repository, random new models, and random edits of SBML files:

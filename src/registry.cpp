@@ -89,6 +89,8 @@ void Registry::ClearModules()
   m_userfunctionnames.clear();
   m_sbindex.clear();
   m_isfunction = false;
+  //An error on the last line leaves this set, and the next model would seem empty.
+  m_eof = false;
   string main = MAINMODULE;
   NewCurrentModule(&main);
 }

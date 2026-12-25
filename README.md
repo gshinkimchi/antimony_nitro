@@ -10,14 +10,15 @@ Antimony comes with [its own benchmark](src/test/runtime_evaluation/evaluation.p
 
 | | Antimony 3.3.0 | antimony_nitro | |
 |---|---:|---:|---:|
-| SBML to Antimony | 21.42 s | 18.0 ms | **1,187 times faster** |
-| Antimony to SBML | 14.55 s | 17.1 ms | **852 times faster** |
-| Both | 35.98 s | 35.1 ms | **1,024 times faster** |
+| SBML to Antimony | 20.05 s | 18.8 ms | **1,066 times faster** |
+| Antimony to SBML | 13.70 s | 17.5 ms | **783 times faster** |
+| Both | 33.75 s | 36.3 ms | **930 times faster** |
 
 This isn't the speedup for every model:
 
-- It comes from a new implementation in Rust, the *fast path*, which uses several processor cores for large models. On one core, these totals are several hundred times faster instead.
+- It comes from a new implementation in Rust, the *fast path*, which uses several processor cores for large models. On one core, these totals are about 410 times faster instead.
 - The fast path only accepts models that it is sure to convert exactly like the original. For others, such as models with submodels or a layout, the C++ code runs as before. That code got faster too, but by far less.
+- For small models, less of the time can be saved. Of the 1,183 BioModels in this repository, 95% take the fast path from Antimony to SBML, and the typical one is about 280 times faster.
 
 [docs/results.md](docs/results.md) has the details.
 
