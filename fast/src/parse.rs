@@ -741,7 +741,7 @@ impl Model {
             // Antimony ignores a name that repeats the id.
             return Ok(old);
         }
-        if b.iter().any(|c| *c < b' ') {
+        if b.iter().fold(false, |o, c| o | (*c < b' ')) {
             bail!();
         }
         Ok(s)
