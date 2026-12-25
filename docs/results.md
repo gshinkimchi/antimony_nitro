@@ -84,6 +84,10 @@ Yes, for everything that was tested, except for the errors of the original that 
 | Every SBO term, unit, type of number and kind of name, in every place (`benchmark/tables.py`) | about 52,000 | 0 |
 | Random sequences of calls: loads, errors, `revertTo`, `clearPreviousLoads`, settings and all other functions (`benchmark/sequences.py`) | 24,000 | 0 |
 
+For `revertTo`, about 2,300 models were also compared with what the original gives directly after loading them: no differences.
+
+Two things could not be compared. The original crashed on some inputs (in 1 or 2 of each 8,000 sequences, for example). And it starts automatic layouts at random positions, so its positions differ from run to run.
+
 One group was left out of the last column: for about 60 models, an output differed or a time limit was reached in the long run, but both packages gave the same when the model was loaded by itself.
 
 For another 1,538 models, the ways to load and save were compared too: files with other line ends, encodings or no final line end, and each of the settings.
