@@ -374,8 +374,7 @@ int Registry::CheckAndAddSBMLIfGood(SBMLDocument* document)
 {
   //First convert any distrib function definitions from annotation to distrib-style MathML.
   ConvertDistribAnnotation(document);
-  document->setConsistencyChecks(LIBSBML_CAT_UNITS_CONSISTENCY, false);
-  document->checkConsistency();
+  checkConsistencyExceptUnits(document);
   removeBooleanErrors(document);
   SBMLErrorLog* log = document->getErrorLog();
   if (log->getNumFailsWithSeverity(2) == 0 && log->getNumFailsWithSeverity(3) == 0) {

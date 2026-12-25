@@ -1650,8 +1650,7 @@ SBMLDocument* Module::CreateCheckedRoundTrip(bool comp)
   writer.writeSBML(GetSBML(comp, false), stream);
   SBMLReader reader;
   SBMLDocument* doc = reader.readSBMLFromString(stream.str());
-  doc->setConsistencyChecks(LIBSBML_CAT_UNITS_CONSISTENCY, false);
-  doc->checkConsistency();
+  checkConsistencyExceptUnits(doc);
   return doc;
 }
 

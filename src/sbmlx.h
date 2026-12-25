@@ -30,6 +30,8 @@ libsbml::ASTNodeType_t ConstraintTypeToASTType(constraint_type type);
 UnitDef GetUnitDefFrom(const libsbml::UnitDefinition* unitdefinition, std::string modulename);
 #endif
 
+/// Validate the document, without checking its units.  Call this instead of doc->checkConsistency(), which is much slower for models with layouts.
+void checkConsistencyExceptUnits(libsbml::SBMLDocument* doc);
 void removeBooleanErrors(libsbml::SBMLDocument* doc);
 void removeSBOErrors(libsbml::SBMLDocument* doc);
 void removeFBCStrictErrors(libsbml::SBMLDocument* doc);

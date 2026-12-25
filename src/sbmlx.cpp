@@ -17,6 +17,8 @@ extern bool CaselessStrCmp(bool caseless, const string& lhs, const string& rhs);
 
 #include "sbmlx.h"
 #include "sbml/math/FormulaFormatter.h"
+#include "sbml/packages/layout/common/LayoutExtensionTypes.h"
+#include "sbml/SyntaxChecker.h"
 #include "sbmlnetwork/libsbmlnetwork_sbmldocument.h"
 #if LIBSBML_VERSION >= 50900
 #include "sbml/math/L3FormulaFormatter.h"
@@ -648,6 +650,51 @@ void removeBooleanErrors(SBMLDocument* doc)
   }
   if (log->contains(1090106) && log->getNumFailsWithSeverity(LIBSBML_SEV_WARNING)==1) {
     log->remove(1090106);
+  }
+}
+
+// Every kind of GraphicalObject that has an ID and that something else can therefore refer to.
+class IdentifiedGraphicalObjectFilter : public ElementFilter
+{
+public:
+  virtual bool filter(const SBase* element)
+  {
+    return element != NULL && element->isSetId() && dynamic_cast<const GraphicalObject*>(element) != NULL;
+  }
+};
+
+void checkConsistencyExceptUnits(SBMLDocument* doc)
+{
+  // One of libSBML's rules is that the 'graphicalObject' of a text glyph must exist.  To check it, it
+  // lists every element in the layout again for every text glyph, which takes minutes for a large layout.
+  // So we check the same thing here, and hide the references that are fine from libSBML.  It still sees
+  // (and reports) any that are not.
+  vector<pair<TextGlyph*, string> > hidden;
+  LayoutModelPlugin* layouts = doc->getModel() ? static_cast<LayoutModelPlugin*>(doc->getModel()->getPlugin("layout")) : NULL;
+  for (unsigned int l = 0; layouts != NULL && l < layouts->getNumLayouts(); l++) {
+    Layout* layout = layouts->getLayout(l);
+    IdentifiedGraphicalObjectFilter filter;
+    List* elements = layout->getAllElements(&filter);
+    set<string> ids;
+    for (ListIterator element = elements->begin(); element != elements->end(); ++element) {
+      ids.insert(static_cast<SBase*>(*element)->getId());
+    }
+    delete elements;
+    for (unsigned int t = 0; t < layout->getNumTextGlyphs(); t++) {
+      TextGlyph* glyph = layout->getTextGlyph(t);
+      string id = glyph->getGraphicalObjectId();
+      if (ids.count(id) && SyntaxChecker::isValidSBMLSId(id) && glyph->getOriginOfTextId() != id) {
+        glyph->renameSIdRefs(id, "");  // There is no 'unsetGraphicalObjectId'.
+        hidden.push_back(make_pair(glyph, id));
+      }
+    }
+  }
+
+  doc->setConsistencyChecks(LIBSBML_CAT_UNITS_CONSISTENCY, false);
+  doc->checkConsistency();
+
+  for (size_t h = 0; h < hidden.size(); h++) {
+    hidden[h].first->setGraphicalObjectId(hidden[h].second);
   }
 }
 

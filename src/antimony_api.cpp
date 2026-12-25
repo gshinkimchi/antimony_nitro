@@ -447,8 +447,7 @@ void LoadSBML(SBMLDocument* doc, bool inlineUnchecked)
 long CheckAndAddSBMLDoc(SBMLDocument* document)
 {
   g_registry.ClearWarnings();
-  document->setConsistencyChecks(LIBSBML_CAT_UNITS_CONSISTENCY, false);
-  document->checkConsistency();
+  checkConsistencyExceptUnits(document);
   bool inlineUnchecked = CanInlineFunctionsUnchecked(document);
   removeBooleanErrors(document);
   removeSBOErrors(document);
