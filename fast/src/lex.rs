@@ -227,6 +227,27 @@ impl Model {
     /// Reads the next token into `tk`.
     pub fn next(&mut self) -> R<()> {
         self.ntok += 1;
+        while let Some(part) = self.ahead.parts.last() {
+            let Some(t) = part.tokens.get(self.ahead.at) else {
+                let part = self.ahead.parts.pop();
+                // For the buffer.
+                if let (Some(p), Some(w)) = (part, self.pool.get_mut(self.ahead.parts.len())) {
+                    w.ahead.tokens = p.tokens;
+                }
+                self.ahead.at = 0;
+                continue;
+            };
+            self.ahead.at += 1;
+            self.tk = *t;
+            if matches!(t.k, T_WORD | T_FUNC | T_CONST) {
+                // The parser may know more about it than who read it.
+                self.tk.v = part.syms[t.v as usize];
+                self.tk.k = self.syms[self.tk.v as usize].kind;
+            } else if t.s.off & EXTRA != 0 {
+                self.tk.s.off += part.extra;
+            }
+            return Ok(());
+        }
         let mut p = self.pos;
         loop {
             let c = self.at(p);
@@ -432,10 +453,12 @@ impl Model {
 
     /// The token after `tk`, which stays the current one.
     pub fn peek(&mut self) -> R<Tok> {
-        let (pos, tk, n) = (self.pos, self.tk, self.ntok);
+        // A line never ends in between, so the part stays the same.
+        let (pos, at, tk, n) = (self.pos, self.ahead.at, self.tk, self.ntok);
         self.next()?;
         let t = self.tk;
         self.pos = pos;
+        self.ahead.at = at;
         self.tk = tk;
         self.ntok = n;
         Ok(t)

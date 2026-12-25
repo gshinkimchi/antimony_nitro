@@ -26,10 +26,8 @@ pub use model::{Model, R};
 
 impl Model {
     pub fn load(&mut self, text: &[u8]) -> R<()> {
-        if text.len() > 1 << 30 || std::str::from_utf8(text).is_err() {
-            bail!();
-        }
-        self.reset(text);
+        self.reset(text)?;
+        self.read_ahead();
         self.parse()?;
         self.finish()?;
         self.c_name = [self.b(self.id), b"\0"].concat();
@@ -38,11 +36,8 @@ impl Model {
 
     /// Reads SBML, for `antimony`.
     pub fn load_sbml(&mut self, text: &[u8]) -> R<()> {
-        if text.len() > 1 << 30 || std::str::from_utf8(text).is_err() {
-            bail!();
-        }
         // XML has only one kind of line end.
-        if text.contains(&b'\r') {
+        if self.reset(text)? {
             let mut t = Vec::with_capacity(text.len());
             for (i, c) in text.iter().enumerate() {
                 match c {
@@ -51,9 +46,7 @@ impl Model {
                     c => t.push(*c),
                 }
             }
-            self.reset(&t);
-        } else {
-            self.reset(text);
+            self.reset(&t)?;
         }
         self.read_sbml()?;
         self.check_sbml()?;
@@ -76,7 +69,7 @@ impl Model {
 
 /// The interface that `src/fastpath.cpp` uses.
 mod ffi {
-    use crate::Model;
+    use crate::{Model, R};
     use std::alloc::{GlobalAlloc, Layout};
     use std::ffi::c_void;
     use std::slice::from_raw_parts;
@@ -124,12 +117,28 @@ mod ffi {
         drop(Box::from_raw(model))
     }
 
+    /// A bug in here must not end the program: the C++ code takes over.
+    fn safely<T>(work: impl FnOnce() -> R<T>) -> R<T> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).unwrap_or(Err("panic"))
+    }
+
+    fn given(text: R<Vec<u8>>) -> *mut u8 {
+        match text {
+            Ok(mut out) => {
+                out.push(0);
+                std::mem::ManuallyDrop::new(out).as_mut_ptr()
+            }
+            Err(_) => std::ptr::null_mut(),
+        }
+    }
+
     /// # Safety
     /// As in C: valid pointers, and `n` readable bytes at `text`.
     #[no_mangle]
     pub unsafe extern "C" fn antimony_fast_load(model: *mut Model, text: *const u8, n: usize, sbml: bool) -> bool {
         let text = from_raw_parts(text, n);
-        if sbml { (*model).load_sbml(text) } else { (*model).load(text) }.is_ok()
+        let m = &mut *model;
+        safely(|| if sbml { m.load_sbml(text) } else { m.load(text) }).is_ok()
     }
 
     /// # Safety
@@ -158,25 +167,17 @@ mod ffi {
     #[no_mangle]
     pub unsafe extern "C" fn antimony_fast_sbml(model: *const Model, header: *const u8, n: usize) -> *mut u8 {
         let m = &*model;
-        match m.sbml(from_raw_parts(header, n), Vec::with_capacity(4 * m.n + 4096)) {
-            Ok(mut out) => {
-                out.push(0);
-                std::mem::ManuallyDrop::new(out).as_mut_ptr()
-            }
-            Err(_) => std::ptr::null_mut(),
-        }
+        given(safely(|| m.sbml(from_raw_parts(header, n), Vec::with_capacity(4 * m.n + 4096))))
     }
 
     /// The Antimony of a model that was loaded from SBML, which the caller
-    /// must `free`.
+    /// must `free`; null if only the C++ code can write it.
     ///
     /// # Safety
     /// As in C.
     #[no_mangle]
     pub unsafe extern "C" fn antimony_fast_antimony(model: *const Model, header: *const u8, n: usize) -> *mut u8 {
         let m = &*model;
-        let mut out = m.antimony(from_raw_parts(header, n), Vec::with_capacity(m.n + 4096));
-        out.push(0);
-        std::mem::ManuallyDrop::new(out).as_mut_ptr()
+        given(safely(|| Ok(m.antimony(from_raw_parts(header, n), Vec::with_capacity(m.n + 4096)))))
     }
 }

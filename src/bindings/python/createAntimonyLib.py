@@ -225,6 +225,29 @@ __antLib = cdll.LoadLibrary(__sharedLib)
 
 os.chdir(__oldir)
 
+# Large models are large strings, so where Python allows it they go to the
+# library and come back without another copy as bytes in between.
+try:
+   from ctypes import c_void_p, py_object, pythonapi
+   __as_utf8 = pythonapi.PyUnicode_AsUTF8AndSize
+   __as_utf8.restype = c_void_p
+   __as_utf8.argtypes = (py_object, c_void_p)
+   __text = pythonapi.PyUnicode_FromString
+   __text.restype = py_object
+   __text.argtypes = (c_void_p, )
+   class __Utf8(c_char_p):
+      pass
+   def __utf8(text):
+      ret = __Utf8(__as_utf8(text, None))
+      ret.text = text #The characters live as long as the string does.
+      return ret
+except (ImportError, AttributeError):
+   from ctypes import c_void_p, string_at
+   def __utf8(text):
+      return text.encode('utf-8')
+   def __text(pointer):
+      return string_at(pointer).decode('utf-8')
+
 """
    oldtext = """
 __antLib=CDLL(sharedLib)
@@ -347,7 +370,10 @@ def writeFunctions(libfile, functions):
       function = functions[funcid]
 
       #return value type
-      libfile.write(alib + "." + funcid + ".restype = " + getCTypeStr(function["ret"]) + "\n")
+      restype = getCTypeStr(function["ret"])
+      if restype == "c_char_p":
+         restype = "c_void_p" #See __text
+      libfile.write(alib + "." + funcid + ".restype = " + restype + "\n")
 
       #argument types
       libfile.write(alib + "." + funcid + ".argtypes = (")
@@ -378,7 +404,7 @@ def writeFunctions(libfile, functions):
       for (argtype, argid) in function["args"]:
          if argtype==c_char_p:
             libfile.write(iblock + "if type(" + argid + ") == str:\n")
-            libfile.write(iblock + iblock + argid + " = " + argid + ".encode('utf-8')\n")
+            libfile.write(iblock + iblock + argid + " = " + "__utf8(" + argid + ")\n")
                           
       if isPointer(function["ret"]):
          createPointerBody(libfile, funcid, function)
@@ -401,10 +427,10 @@ def writeFunctions(libfile, functions):
       libfile.write(")")
       if hasret:
          libfile.write("\n")
-         libfile.write(iblock + "freeAll()\n")
-         libfile.write(iblock + "if ret==None:\n")
-         libfile.write(iblock + iblock + "return ret\n")
-         libfile.write(iblock + "return ret.decode('utf-8')\n")
+         libfile.write(iblock + "try:\n")
+         libfile.write(iblock + iblock + "return None if ret==None else __text(ret)\n")
+         libfile.write(iblock + "finally:\n")
+         libfile.write(iblock + iblock + "freeAll()\n")
       libfile.write("\n\n")
 
 

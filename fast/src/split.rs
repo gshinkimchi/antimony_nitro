@@ -1,9 +1,11 @@
-//! Reads the long lists of a large SBML file on several cores.
+//! Uses several cores for large models, with the same result as with one.
 //!
-//! A list is cut where one of its items begins. Each part is read by a worker,
-//! a `Model` that starts with what is known before the list, and `join` adds
-//! what the workers found in the order of the file. So the result is the same
-//! as without them. From the first part on that a worker cannot read, such as
+//! `each` runs numbered parts of the work; the writers and the notes use it.
+//! `read_ahead` finds the tokens of Antimony before they are parsed.
+//! `read_split` reads the long lists of an SBML file. A list is cut where one of
+//! its items begins. Each part is read by a worker, a `Model` that starts with
+//! what is known before the list, and `join` adds what the workers found in the
+//! order of the file. From the first part on that a worker cannot read, such as
 //! one that needs a function of another part, the list is read the usual way.
 
 use crate::bail;
@@ -12,6 +14,7 @@ use crate::model::*;
 use crate::sbml::*;
 use std::ops::Range;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 /// Less than this is not worth a thread. Tests set it lower.
 pub static PART: AtomicUsize = AtomicUsize::new(48 << 10);
@@ -20,10 +23,20 @@ fn part() -> usize {
     PART.load(Ordering::Relaxed)
 }
 
+/// How many cores to use. More than these only wait for the others.
+fn cores() -> usize {
+    static CORES: OnceLock<usize> = OnceLock::new();
+    *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1, |c| c.get()).min(12))
+}
+
+/// Whether a text of `size` bytes is worth more than one core.
+fn large(size: usize) -> bool {
+    size >= 2 * part() && cores() > 1
+}
+
 /// Runs `work` for the numbers below `n` on several cores. What it gives is in
 /// the order of the numbers.
 pub fn each<T: Send>(n: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
-    let cores = std::thread::available_parallelism().map_or(1, |c| c.get());
     let next = AtomicUsize::new(0);
     let some = || {
         let mut done = Vec::new();
@@ -38,7 +51,7 @@ pub fn each<T: Send>(n: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
     let mut done = std::thread::scope(|s| {
         // If there is no thread to be had, this one does the work.
         let threads: Vec<_> =
-            (1..n.min(cores).min(8)).filter_map(|_| std::thread::Builder::new().spawn_scoped(s, some).ok()).collect();
+            (1..n.min(cores())).filter_map(|_| std::thread::Builder::new().spawn_scoped(s, some).ok()).collect();
         let mut done = some();
         for t in threads {
             done.extend(t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)));
@@ -49,10 +62,31 @@ pub fn each<T: Send>(n: usize, work: impl Fn(usize) -> T + Sync) -> Vec<T> {
     done.into_iter().map(|d| d.1).collect()
 }
 
+/// Runs `work` with `n` other models, each on its own core, and gives them
+/// back with what it returned.
+fn workers(mut pool: Vec<Model>, n: usize, work: impl Fn(usize, &mut Model) -> bool + Sync) -> (Vec<Model>, Vec<bool>) {
+    if pool.len() < n {
+        pool.resize_with(n, Model::default);
+    }
+    let slots: Vec<_> = pool[..n].iter_mut().map(Mutex::new).collect();
+    let good = each(n, |i| work(i, &mut slots[i].lock().unwrap()));
+    for w in &mut pool {
+        // It must not outlive the text.
+        w.src = Text::default();
+    }
+    (pool, good)
+}
+
+/// Parts of `n` things that take long.
+pub fn ranges(size: usize, n: usize) -> Option<Vec<Range<usize>>> {
+    let count = (n / (part() / 4096).max(1)).min(24);
+    (large(size) && count > 1).then(|| (0..count).map(|i| n * i / count..n * (i + 1) / count).collect())
+}
+
 /// The parts of sections that have so many items each: section, first item,
 /// and the one after the last. None if a file of `size` bytes is too small.
 pub fn sections(size: usize, items: impl Iterator<Item = usize>) -> Option<Vec<(usize, Range<usize>)>> {
-    if size < 2 * part() {
+    if !large(size) {
         return None;
     }
     let some = (part() / 256).max(1);
@@ -68,39 +102,79 @@ impl Model {
     /// Reads as many items of the list number `at`, whose start tag was read
     /// last, as it can. The caller goes on from there. False if it read none.
     pub fn read_split(&mut self, at: usize) -> R<bool> {
-        if self.n - self.pos < 2 * part() {
+        if !large(self.n - self.pos) {
             return Ok(false);
         }
         let starts = self.parts(at);
         if starts.len() < 2 {
             return Ok(false);
         }
-        let mut pool = std::mem::take(&mut self.pool);
-        if pool.len() < starts.len() {
-            pool.resize_with(starts.len(), Model::default);
-        }
+        let pool = std::mem::take(&mut self.pool);
         let main = &*self;
-        let work = |i: usize, w: &mut Model| {
+        let (pool, good) = workers(pool, starts.len(), |i, w| {
             w.fork(main, starts[i]);
             w.read_part(at, starts.get(i + 1).copied()).is_ok()
-        };
-        let good = std::thread::scope(|s| {
-            let mut workers = pool[..starts.len()].iter_mut().enumerate();
-            let first = workers.next().unwrap().1;
-            let threads: Vec<_> =
-                workers.map(|(i, w)| std::thread::Builder::new().spawn_scoped(s, move || work(i, w))).collect();
-            let mut good = vec![work(0, first)];
-            good.extend(threads.into_iter().map(|t| t.is_ok_and(|t| t.join().unwrap_or(false))));
-            good.iter().take_while(|g| **g).count()
         });
+        let good = good.iter().take_while(|g| **g).count();
         // What `join` has added stays, so there is no other way if it fails.
         let joined = self.join(&pool[..good]);
-        for w in &mut pool {
-            // It must not outlive the text.
-            w.src = Text::default();
-        }
         self.pool = pool;
         joined.map(|_| good > 0)
+    }
+
+    /// Reads the tokens of a long file, for `next`.
+    pub fn read_ahead(&mut self) {
+        let count = (self.n / part() * 2).min(24);
+        if count < 4 || cores() < 2 {
+            return;
+        }
+        let mut starts = vec![0];
+        for i in 1..count {
+            let p = line_after(&self.src[..self.n], self.n / count * i);
+            if p > starts[starts.len() - 1] && p < self.n {
+                starts.push(p);
+            }
+        }
+        let pool = std::mem::take(&mut self.pool);
+        let main = &*self;
+        let (mut pool, good) = workers(pool, starts.len(), |i, w| {
+            // SAFETY: `workers` takes it away again.
+            w.src = unsafe { main.src.share() };
+            w.n = main.n;
+            w.pos = starts[i];
+            w.extra.clear();
+            w.clear_symbols();
+            let mut tokens = std::mem::take(&mut w.ahead.tokens);
+            tokens.clear();
+            let mut ends = &starts[i + 1..];
+            // Whatever stops it, the tokens up to `pos` are right.
+            while w.next().is_ok() && w.tk.k != T_EOF {
+                tokens.push(w.tk);
+                if w.tk.k == b'\n' {
+                    while ends.first().is_some_and(|e| *e < w.pos) {
+                        ends = &ends[1..];
+                    }
+                    if ends.first() == Some(&w.pos) {
+                        break;
+                    }
+                }
+            }
+            w.ahead.tokens = tokens;
+            true
+        });
+        // A part that began inside of a text is skipped by the one before it.
+        let mut next = Some(0);
+        while let Some(i) = next.filter(|i| good[*i]) {
+            let w = &mut pool[i];
+            let extra = self.extra.len() as u32;
+            self.extra.extend_from_slice(&w.extra);
+            let syms = w.syms.iter().map(|s| self.intern_known(*s)).collect();
+            self.ahead.parts.push(Lexed { tokens: std::mem::take(&mut w.ahead.tokens), syms, extra });
+            self.pos = w.pos;
+            next = starts.binary_search(&w.pos).ok().filter(|k| *k > i);
+        }
+        self.ahead.parts.reverse();
+        self.pool = pool;
     }
 
     /// Where the parts of the list begin.
@@ -124,8 +198,7 @@ impl Model {
                 None => hi = mid,
             }
         }
-        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-        let count = ((hi - first) / part()).min(cores).min(16);
+        let count = ((hi - first) / part()).min(16);
         if count < 2 {
             return starts;
         }
@@ -330,6 +403,23 @@ impl Shift<'_> {
     pub fn rule(&self, r: Rule) -> Rule {
         Rule { sym: self.sym(r.sym), root: self.root(r.root), rate: r.rate }
     }
+}
+
+/// The start of a line after `from` that is not in a text, as far as the next
+/// quotes tell: `x notes ```` opens one, and a line of its own closes it.
+fn line_after(src: &[u8], from: usize) -> usize {
+    let near = &src[..src.len().min(from + part() / 2)];
+    let mut i = from;
+    loop {
+        i = find(near, i, |c| c == b'`');
+        if i == near.len() || src[i..].starts_with(b"```") {
+            break;
+        }
+        i += 1;
+    }
+    let inside = i < near.len() && i > 0 && src[i - 1] == b'\n';
+    let line = find(src, if inside { i } else { from }, |c| c == b'\n');
+    (line + 1).min(src.len())
 }
 
 /// The first item of the list number `at` that begins a line after `from`, as

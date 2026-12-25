@@ -222,7 +222,9 @@ impl<'a> Writer<'a> {
         }
         let m = self.m;
         let a = m.anns[ann as usize];
-        put!(self, &m.html[a.html.off as usize..(a.html.off + a.html.len) as usize]);
+        if a.html.len > 0 {
+            put!(self, &m.written[a.part as usize][a.html.off as usize..(a.html.off + a.html.len) as usize]);
+        }
         if a.model.0 == NONE && a.biol.0 == NONE && a.hist == NONE {
             return Ok(());
         }

@@ -1084,7 +1084,7 @@ impl Model {
         self.next()?;
         if *ann == NONE {
             *ann = self.anns.len() as u32;
-            self.anns.push(Ann { model: (NONE, NONE), biol: (NONE, NONE), hist: NONE, html: Str::default() });
+            self.anns.push(Ann { model: (NONE, NONE), biol: (NONE, NONE), hist: NONE, part: 0, html: Str::default() });
         }
         let ann = *ann as usize;
         if self.tk.k == b'.' {
