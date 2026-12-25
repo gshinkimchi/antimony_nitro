@@ -68,6 +68,7 @@ impl Model {
 }
 
 /// The interface that `src/fastpath.cpp` uses.
+#[cfg_attr(test, allow(dead_code))]
 mod ffi {
     use crate::split::Pieces;
     use crate::{Model, R};
@@ -86,7 +87,8 @@ mod ffi {
     /// The allocator of C, so that C can free what `antimony_fast_sbml` gives.
     struct Malloc;
 
-    #[global_allocator]
+    // The test harness needs larger alignments.
+    #[cfg_attr(not(test), global_allocator)]
     static MALLOC: Malloc = Malloc;
 
     // SAFETY: nothing in this crate needs more than the 16 bytes of alignment

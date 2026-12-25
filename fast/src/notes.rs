@@ -4,6 +4,7 @@
 use crate::bail;
 use crate::model::*;
 use std::borrow::Cow;
+use std::sync::OnceLock;
 
 /// Escapes text as libSBML does: an `&` that already starts an entity stays.
 pub fn escape(b: &[u8], out: &mut Vec<u8>) {
@@ -406,8 +407,54 @@ fn row(line: &[u8], tag: &[u8], out: &mut Vec<u8>) -> R<()> {
     Ok(())
 }
 
-/// Adds the `<notes>` element for the pieces of text to `out`.
+/// Whether this is one paragraph without any marks, which only needs its line
+/// ends replaced.
+fn plain(t: &[u8]) -> bool {
+    let mark = |c: u8| {
+        ((c < b' ') & (c != b'\n'))
+            | (c == b'&') | (c == b'<') | (c == b'>') | (c == b'"')
+            | (c == b'`') | (c == b'[') | (c == b'~') | (c == b'_') | (c == b'*')
+            | (c == 0xef)
+    };
+    if !t.first().is_some_and(u8::is_ascii_alphabetic) || t.ends_with(b" ") || t.ends_with(b"\n") {
+        return false;
+    }
+    if find(t, 0, mark) < t.len() || has(t, b"  ") || has(t, b"\n\n") {
+        return false;
+    }
+    // The first two lines may start a table.
+    let second = t.split(|c| *c == b'\n').nth(1);
+    second.is_none_or(|l| l.iter().any(|c| !b"|-: ".contains(c)))
+}
+
+/// What comes before and after the text of a plain paragraph.
+fn frame(depth: usize) -> &'static (Vec<u8>, Vec<u8>) {
+    static FRAMES: [OnceLock<(Vec<u8>, Vec<u8>)>; 2] = [const { OnceLock::new() }; 2];
+    FRAMES[(depth == 2) as usize].get_or_init(|| {
+        let mut out = Vec::new();
+        convert(&[b"TEXT"], depth, &mut out).unwrap();
+        let at = out.windows(4).position(|w| w == b"TEXT").unwrap();
+        (out[..at].to_vec(), out[at + 4..].to_vec())
+    })
+}
+
+/// Adds the `<notes>` element for the pieces of text to `out`. The `depth` of
+/// the model is 2, that of everything else 4.
 pub fn write(pieces: &[&[u8]], depth: usize, out: &mut Vec<u8>) -> R<()> {
+    let [text] = pieces else { return convert(pieces, depth, out) };
+    if !plain(text) {
+        return convert(pieces, depth, out);
+    }
+    let (before, after) = frame(depth);
+    out.extend_from_slice(before);
+    let from = out.len();
+    escape(text, out);
+    out[from..].iter_mut().filter(|c| **c == b'\n').for_each(|c| *c = b' ');
+    out.extend_from_slice(after);
+    Ok(())
+}
+
+fn convert(pieces: &[&[u8]], depth: usize, out: &mut Vec<u8>) -> R<()> {
     let joined: Cow<[u8]> = if let [one] = pieces { (*one).into() } else { pieces.join(&b'\n').into() };
     if joined.iter().any(|c| *c < b' ' && *c != b'\n' && *c != b'\t') {
         bail!();
@@ -526,4 +573,39 @@ pub fn write(pieces: &[&[u8]], depth: usize, out: &mut Vec<u8>) -> R<()> {
     x.end();
     x.end();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The short way for plain text gives what the long way gives.
+    #[test]
+    fn plain_is_converted_alike() {
+        let words = [
+            "a", "Note", " ", "  ", "\n", "\n\n", "\n ", " \n", "1. ", "- ", "+ ", "---", "|", "|-|-|", "a | b", "# ", "#", "'",
+            "(x)", ".", ":", "$$", "\u{e9}", "\u{fffe}", "\"", "&", "http://a.b/c-d?e=f", "=", "\t", "_", "*", "]", "!", "{", "\\",
+        ];
+        let (mut seed, mut both) = (1u64, 0);
+        for _ in 0..300_000 {
+            let mut text = String::new();
+            let mut pick = |n: usize| {
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                (seed >> 33) as usize % n
+            };
+            for _ in 0..1 + pick(7) {
+                text += words[pick(words.len())];
+            }
+            for depth in [2, 4] {
+                let (mut short, mut long) = (Vec::new(), Vec::new());
+                let (a, b) = (write(&[text.as_bytes()], depth, &mut short), convert(&[text.as_bytes()], depth, &mut long));
+                assert_eq!(a, b, "{text:?}");
+                if a.is_ok() {
+                    assert_eq!(String::from_utf8(short), String::from_utf8(long), "{text:?}");
+                    both += plain(text.as_bytes()) as u32;
+                }
+            }
+        }
+        assert!(both > 10_000, "{both}");
+    }
 }
