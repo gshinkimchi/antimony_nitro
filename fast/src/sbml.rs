@@ -691,7 +691,16 @@ impl Model {
             let name = self.x.name;
             let own = self.x.attrs.iter().find(|a| self.b(a.name) == b"xmlns").map(|a| a.val);
             let uri = match self.b(name).iter().position(|c| *c == b':') {
-                Some(i) => self.uri(&self.b(name)[..i]).unwrap(),
+                Some(i) => {
+                    // libSBML does not look at what <annotation> itself declares.
+                    let prefix = &self.b(name)[..i];
+                    if !self.x.attrs.iter().any(|a| self.b(a.name).starts_with(b"xmlns"))
+                        && !self.x.ns[..scope].iter().any(|n| self.b(n.0) == prefix)
+                    {
+                        bail!();
+                    }
+                    self.uri(prefix).unwrap()
+                }
                 // The namespace of SBML may not be used here.
                 None => match own {
                     Some(u) if u.len > 0 => u,

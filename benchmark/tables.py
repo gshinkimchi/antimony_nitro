@@ -1,4 +1,4 @@
-"""Every name, number type, unit and SBO term everywhere it can stand, about 55,000 tiny models: hashes of
+"""Every name, number type, unit and SBO term everywhere it can stand, about 63,000 tiny models: hashes of
 what a build returns for them, to compare with 'diff':
 
     PYTHONPATH=PKG python tables.py > OUT
@@ -83,3 +83,20 @@ for l,v in ((2,1),(2,2),(2,3),(2,4),(2,5),(3,1),(3,2)):
         for w in ('sp','pa','lo'): go((l,v,w,u),doc(l,v,**{w:u}))
     for o in ('substance','volume','area','length','time'):
         for w in ('comp','sp','pa'): go((l,v,'over',o,w),doc(l,v,over=o,**{w:o}))
+
+# Namespaces in annotations
+D=' xmlns:j="http://j.org/ns"'
+for (l,v) in ((2,1),(2,3),(2,4),(2,5),(3,1),(3,2)):
+    ns='http://www.sbml.org/sbml/level2' if (l,v)==(2,1) else f'http://www.sbml.org/sbml/level{l}/version{v}'+('/core' if l==3 else '')
+    t=l==3; cst=' constant="true"' if t else ''
+    for at in ('model','list','comp','param','rxn','ref','law'):
+      for n in range(0,33):
+        w=[D if n>>i&1 else '' for i in range(5)]
+        for elem in ('<j:x j:a="1"/>','<j:x xmlns:k="http://k.org"/>','<x xmlns="http://x.org"/>','<j:x xmlns:j="http://other.org"/>','<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/><j:x/>','<x/>'):
+          if n==32:
+              if elem!='<j:x j:a="1"/>': continue
+              elem='<j:x'+D+'/>'
+          an=f'<annotation{w[0]}>{elem}</annotation>'; g=lambda p:an if at==p else ''
+          s=f'''<?xml version="1.0" encoding="UTF-8"?>
+<sbml xmlns="{ns}"{w[1]} level="{l}" version="{v}"><model id="m"{w[2]}>{g('model')}<listOfCompartments{w[3]}>{g('list')}<compartment id="c" size="1"{' spatialDimensions="3"' if t else ''}{cst}{w[4]}>{g('comp')}</compartment></listOfCompartments><listOfSpecies{w[3]}><species id="S" compartment="c" initialAmount="1"{' hasOnlySubstanceUnits="false" boundaryCondition="false" constant="false"' if t else ''}/></listOfSpecies><listOfParameters{w[3]}><parameter id="k" value="1"{cst}{w[4]}>{g('param')}</parameter></listOfParameters><listOfReactions{w[3]}><reaction id="r" reversible="false"{' fast="false"' if (l,v)==(3,1) else ''}{w[4]}>{g('rxn')}<listOfReactants><speciesReference species="S"{' stoichiometry="1"'+cst if t else ''}{w[4]}>{g('ref')}</speciesReference></listOfReactants><kineticLaw{w[4]}>{g('law')}<math xmlns="http://www.w3.org/1998/Math/MathML"><ci>k</ci></math></kineticLaw></reaction></listOfReactions></model></sbml>'''
+          A.clearPreviousLoads(); r=A.loadSBMLString(s); print(l,v,at,f'{n:06b}',elem.replace(' ','_'),r>=0,hashlib.md5((A.getAntimonyString(None) if r>=0 else A.getLastError()).encode()).hexdigest()[:10])
