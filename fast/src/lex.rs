@@ -2,6 +2,7 @@
 
 use crate::bail;
 use crate::model::*;
+use crate::xml::{after_spaces, find3};
 
 /// Keyword codes.
 pub const K_MODULE: u32 = 0;
@@ -255,6 +256,7 @@ impl Model {
                 return Ok(());
             }
             match c {
+                b' ' if self.at(p + 1) == b' ' => p = after_spaces(&self.src, p + 2),
                 b' ' | b'\t' => p += 1,
                 b'0'..=b'9' => return self.number(p),
                 b'.' => {
@@ -404,7 +406,7 @@ impl Model {
                 }
                 b'\n' | b'\r' => bail!(),
                 0 => bail!(),
-                _ => p = find(&self.src, p, |c| (c == b'"') | (c == b'\\') | (c < 32)).max(p + 1),
+                _ => p = find3(&self.src, p + 1, b'"', b'\\', b'"'),
             }
             if p >= self.n {
                 bail!();

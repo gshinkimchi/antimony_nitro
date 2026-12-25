@@ -87,9 +87,21 @@ fn find2(t: &[u8], mut i: usize, a: u8, b: u8) -> usize {
     }
 }
 
-/// The same for three.
+/// The first byte from `i` on that is no space.
 #[inline(always)]
-fn find3(t: &[u8], mut i: usize, a: u8, b: u8, c: u8) -> usize {
+pub fn after_spaces(t: &[u8], mut i: usize) -> usize {
+    loop {
+        let other = word(t, i) ^ (ONES * b' ' as u64);
+        if other != 0 {
+            return i + (other.trailing_zeros() / 8) as usize;
+        }
+        i += 8;
+    }
+}
+
+/// As `find2`, for three.
+#[inline(always)]
+pub fn find3(t: &[u8], mut i: usize, a: u8, b: u8, c: u8) -> usize {
     loop {
         let w = word(t, i);
         let low = w.wrapping_sub(ONES * 32) & !w & HIGH;
@@ -133,16 +145,8 @@ impl Model {
 
     #[inline(always)]
     pub fn space(&mut self) {
-        const SPACES: u64 = ONES * b' ' as u64;
         self.pos += (self.src[self.pos] == b'\n') as usize;
-        loop {
-            let other = word(&self.src, self.pos) ^ SPACES;
-            if other != 0 {
-                self.pos += (other.trailing_zeros() / 8) as usize;
-                break;
-            }
-            self.pos += 8;
-        }
+        self.pos = after_spaces(&self.src, self.pos);
         while CLASS[self.src[self.pos] as usize] & SPACE != 0 {
             self.pos += 1;
         }
