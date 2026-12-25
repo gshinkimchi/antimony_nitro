@@ -10,6 +10,7 @@ use crate::lex::*;
 use crate::mathml::Lambda;
 use crate::model::*;
 use crate::parse::{good_date, Q_BIOL};
+use crate::split::Shift;
 use crate::units::is_kind;
 
 /// What an id stands for, kept in `Sym::qual`. 0xff is a name without one.
@@ -246,11 +247,151 @@ impl Sbml {
     }
 }
 
+impl Sbml {
+    fn add_meta(&mut self, h: u64) -> R<()> {
+        if self.nmetas * 2 >= self.metas.len() {
+            let old = std::mem::take(&mut self.metas);
+            self.metas = vec![0; (old.len() * 4).max(256)];
+            for h in old {
+                if h != 0 {
+                    let i = self.meta_slot(h);
+                    self.metas[i] = h;
+                }
+            }
+        }
+        let i = self.meta_slot(h);
+        if self.metas[i] == h {
+            bail!();
+        }
+        self.metas[i] = h;
+        self.nmetas += 1;
+        Ok(())
+    }
+
+    fn meta_slot(&self, h: u64) -> usize {
+        let mask = self.metas.len() - 1;
+        let mut i = (h >> 32) as usize & mask;
+        while self.metas[i] != 0 && self.metas[i] != h {
+            i = (i + 1) & mask;
+        }
+        i
+    }
+
+    /// Makes this the start of a worker, see `split`.
+    pub fn fork(&mut self, main: &Sbml) {
+        self.clear();
+        self.level = main.level;
+        self.version = main.version;
+        self.fbc = main.fbc;
+        self.groups = main.groups;
+        self.model = main.model;
+        self.bvars.extend_from_slice(&main.bvars);
+        self.lambdas.extend_from_slice(&main.lambdas);
+    }
+
+    /// Adds what a worker found, beyond the `bvars` and `lambdas` it began with.
+    pub fn join(&mut self, w: &Sbml, s: &Shift, bvars: usize, lambdas: usize) -> R<()> {
+        for h in w.metas.iter().filter(|h| **h != 0) {
+            self.add_meta(*h)?;
+        }
+        let bvar = (self.bvars.len() - bvars) as u32;
+        self.bvars.extend(w.bvars[bvars..].iter().map(|x| s.sym(*x)));
+        self.lambdas.extend(w.lambdas[lambdas..].iter().map(|l| Lambda {
+            b0: l.b0 + bvar,
+            b1: l.b1 + bvar,
+            body: s.root(l.body),
+        }));
+        let refs = self.refs.len() as u32;
+        let mods = self.mods.len() as u32;
+        let locals = self.locals.len() as u32;
+        let asgs = self.asgs.len() as u32;
+        let gpas = self.gpas.len() as u32;
+        self.infos.extend(w.infos.iter().map(|x| s.info(*x)));
+        self.terms.extend(w.terms.iter().map(|x| s.term(*x)));
+        self.species.extend(w.species.iter().map(|x| Species {
+            o: s.obj(x.o),
+            comp: s.sym(x.comp),
+            amount: s.num(x.amount),
+            conc: s.num(x.conc),
+            units: s.sym(x.units),
+            charge: s.num(x.charge),
+            formula: s.text(x.formula),
+            ..*x
+        }));
+        self.params.extend(w.params.iter().map(|x| s.quantity(*x)));
+        self.inits.extend(w.inits.iter().map(|x| s.rule(*x)));
+        self.rules.extend(w.rules.iter().map(|x| s.rule(*x)));
+        self.refs.extend(w.refs.iter().map(|x| Ref { id: s.sym(x.id), sp: s.sym(x.sp), num: s.num(x.num) }));
+        self.mods.extend(w.mods.iter().map(|x| ModRef { o: s.obj(x.o), sp: s.sym(x.sp) }));
+        self.locals.extend(w.locals.iter().map(|x| s.quantity(*x)));
+        self.reactions.extend(w.reactions.iter().map(|x| Reaction {
+            o: s.obj(x.o),
+            comp: s.sym(x.comp),
+            r0: x.r0 + refs,
+            r1: x.r1 + refs,
+            r2: x.r2 + refs,
+            m0: x.m0 + mods,
+            m1: x.m1 + mods,
+            kl: s.root(x.kl),
+            klo: s.obj(x.klo),
+            n0: s.root(x.n0),
+            n1: s.root(x.n1),
+            l0: x.l0 + locals,
+            l1: x.l1 + locals,
+            bounds: x.bounds.map(|b| s.sym(b)),
+            gpa: if x.gpa == NONE { NONE } else { x.gpa + gpas },
+            ..*x
+        }));
+        self.asgs.extend(w.asgs.iter().map(|x| s.rule(*x)));
+        self.events.extend(w.events.iter().map(|x| Ev {
+            o: s.obj(x.o),
+            trig: s.root(x.trig),
+            delay: s.root(x.delay),
+            prio: s.root(x.prio),
+            a0: x.a0 + asgs,
+            a1: x.a1 + asgs,
+            ..*x
+        }));
+        self.gpas.extend(w.gpas.iter().map(|x| (s.obj(x.0), s.root(x.1))));
+        self.products.extend(w.products.iter().map(|x| Product { o: s.obj(x.o), label: s.text(x.label), sp: s.sym(x.sp) }));
+        Ok(())
+    }
+}
+
 const RDF: &[u8] = b"http://www.w3.org/1999/02/22-rdf-syntax-ns#";
 const BQBIOL: &[u8] = b"http://biomodels.net/biology-qualifiers/";
 const BQMODEL: &[u8] = b"http://biomodels.net/model-qualifiers/";
 const FBC: &[u8] = b"http://www.sbml.org/sbml/level3/version1/fbc/version2";
 const GROUPS: &[u8] = b"http://www.sbml.org/sbml/level3/version1/groups/version1";
+
+const LISTS: [&[u8]; 11] = [
+    b"listOfFunctionDefinitions",
+    b"listOfUnitDefinitions",
+    b"listOfCompartments",
+    b"listOfSpecies",
+    b"listOfParameters",
+    b"listOfInitialAssignments",
+    b"listOfRules",
+    b"listOfReactions",
+    b"listOfEvents",
+    b"fbc:listOfObjectives",
+    b"fbc:listOfGeneProducts",
+];
+
+/// What is in those that may be long.
+pub const ITEMS: [&[&[u8]]; 11] = [
+    &[b"functionDefinition"],
+    &[],
+    &[],
+    &[b"species"],
+    &[b"parameter"],
+    &[b"initialAssignment"],
+    &[b"assignmentRule", b"rateRule"],
+    &[b"reaction"],
+    &[b"event"],
+    &[],
+    &[b"fbc:geneProduct"],
+];
 
 fn qualifier(prefix: &[u8], name: &[u8]) -> Option<u8> {
     const BIOL: [&[u8]; 13] = [
@@ -349,41 +490,15 @@ impl Model {
         if b.is_empty() || CLS[b[0] as usize] != 1 {
             bail!();
         }
-        let mut h = 0u64;
-        for c in b {
-            if CLS[*c as usize] == 0 && !matches!(c, b'-' | b'.') {
-                bail!();
-            }
-            h = (h.rotate_left(5) ^ *c as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        }
-        // Two ids with one hash of 64 bits are taken for the same.
-        let h = (h ^ (h >> 32)).max(1);
-        if self.sb.nmetas * 2 >= self.sb.metas.len() {
-            let old = std::mem::take(&mut self.sb.metas);
-            self.sb.metas = vec![0; (old.len() * 4).max(256)];
-            for h in old {
-                if h != 0 {
-                    let i = self.meta_slot(h);
-                    self.sb.metas[i] = h;
-                }
-            }
-        }
-        let i = self.meta_slot(h);
-        if self.sb.metas[i] == h {
+        // Without a way out, so that it is done for many at once.
+        let odd = |c: u8| {
+            !((c | 32).wrapping_sub(b'a') < 26 || c.wrapping_sub(b'0') < 10) & !matches!(c, b'_' | b'-' | b'.')
+        };
+        if b.iter().fold(false, |o, c| o | odd(*c)) {
             bail!();
         }
-        self.sb.metas[i] = h;
-        self.sb.nmetas += 1;
-        Ok(())
-    }
-
-    fn meta_slot(&self, h: u64) -> usize {
-        let mask = self.sb.metas.len() - 1;
-        let mut i = h as usize & mask;
-        while self.sb.metas[i] != 0 && self.sb.metas[i] != h {
-            i = (i + 1) & mask;
-        }
-        i
+        // Two ids with one hash of 64 bits are taken for the same.
+        self.sb.add_meta(hash64(b).max(1))
     }
 
     /// The attributes that every element may have.
@@ -603,8 +718,7 @@ impl Model {
                 }
                 _ => bail!(),
             }
-            let name = self.b(name).to_vec();
-            self.end_of(&name)?;
+            self.end_at(name)?;
         }
         self.end_of(b"rdf:Description")?;
         self.end_of(b"rdf:RDF")?;
@@ -861,19 +975,6 @@ impl Model {
         // Antimony gives the model the name, whatever else has it.
         self.declare(o.id, D_OTHER)?;
         self.id = self.syms[o.id as usize].name;
-        const LISTS: [&[u8]; 11] = [
-            b"listOfFunctionDefinitions",
-            b"listOfUnitDefinitions",
-            b"listOfCompartments",
-            b"listOfSpecies",
-            b"listOfParameters",
-            b"listOfInitialAssignments",
-            b"listOfRules",
-            b"listOfReactions",
-            b"listOfEvents",
-            b"fbc:listOfObjectives",
-            b"fbc:listOfGeneProducts",
-        ];
         let mut more = self.info(&mut o)?;
         self.sb.model = Some(o);
         let mut next = 0;
@@ -899,23 +1000,12 @@ impl Model {
                 if self.x.empty || !self.x.attrs.is_empty() {
                     bail!();
                 }
-                let mut n = 0;
+                let mut some = !ITEMS[at].is_empty() && self.read_split(at)?;
                 while self.child()? {
-                    match at {
-                        0 => self.read_function()?,
-                        1 => self.unit_definition()?,
-                        2 => self.compartment()?,
-                        3 => self.one_species()?,
-                        4 => self.parameter()?,
-                        5 => self.initial_assignment()?,
-                        6 => self.rule()?,
-                        7 => self.read_reaction()?,
-                        8 => self.read_event()?,
-                        _ => self.gene_product()?,
-                    }
-                    n += 1;
+                    self.item(at)?;
+                    some = true;
                 }
-                if n == 0 {
+                if !some {
                     bail!();
                 }
                 self.end_of(LISTS[at])?;
@@ -925,6 +1015,23 @@ impl Model {
             more = self.child()?;
         }
         self.end_of(b"model")
+    }
+
+    /// Reads an item of the list number `at`, whose start tag was read last.
+    #[inline(always)]
+    pub fn item(&mut self, at: usize) -> R<()> {
+        match at {
+            0 => self.read_function(),
+            1 => self.unit_definition(),
+            2 => self.compartment(),
+            3 => self.one_species(),
+            4 => self.parameter(),
+            5 => self.initial_assignment(),
+            6 => self.rule(),
+            7 => self.read_reaction(),
+            8 => self.read_event(),
+            _ => self.gene_product(),
+        }
     }
 
     fn read_function(&mut self) -> R<()> {

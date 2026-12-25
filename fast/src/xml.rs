@@ -87,6 +87,20 @@ fn find2(t: &[u8], mut i: usize, a: u8, b: u8) -> usize {
     }
 }
 
+/// The same for three.
+#[inline(always)]
+fn find3(t: &[u8], mut i: usize, a: u8, b: u8, c: u8) -> usize {
+    loop {
+        let w = word(t, i);
+        let low = w.wrapping_sub(ONES * 32) & !w & HIGH;
+        let hit = low | zero(w ^ (ONES * a as u64)) | zero(w ^ (ONES * b as u64)) | zero(w ^ (ONES * c as u64));
+        if hit != 0 {
+            return i + (hit.trailing_zeros() / 8) as usize;
+        }
+        i += 8;
+    }
+}
+
 impl Model {
     /// Past the XML declaration.
     pub fn xml_start(&mut self) -> R<()> {
@@ -118,7 +132,17 @@ impl Model {
     }
 
     #[inline(always)]
-    fn space(&mut self) {
+    pub fn space(&mut self) {
+        const SPACES: u64 = ONES * b' ' as u64;
+        self.pos += (self.src[self.pos] == b'\n') as usize;
+        loop {
+            let other = word(&self.src, self.pos) ^ SPACES;
+            if other != 0 {
+                self.pos += (other.trailing_zeros() / 8) as usize;
+                break;
+            }
+            self.pos += 8;
+        }
         while CLASS[self.src[self.pos] as usize] & SPACE != 0 {
             self.pos += 1;
         }
@@ -216,8 +240,7 @@ impl Model {
             }
             i += 2;
             let from = i;
-            i = find2(&self.src, i, q, b'&');
-            // `<` is searched for afterwards: it is not in any valid value.
+            i = find3(&self.src, i, q, b'&', b'<');
             let mut val = Str { off: from as u32, len: (i - from) as u32 };
             if self.src[i] != q {
                 while self.src[i] != q {
@@ -231,11 +254,9 @@ impl Model {
                     bail!();
                 }
                 val = self.decoded(val, true)?;
-            } else if self.src[from..i].contains(&b'<') {
-                bail!();
             }
             for a in &self.x.attrs {
-                if a.name.len == name.len && self.b(a.name) == self.b(name) {
+                if same(self.b(a.name), self.b(name)) {
                     bail!();
                 }
             }
@@ -264,10 +285,31 @@ impl Model {
         self.end_tag(name)
     }
 
+    /// The same with the name as it was in the start tag.
+    pub fn end_at(&mut self, name: Str) -> R<()> {
+        self.space();
+        while self.src[self.pos] == b'<' && self.src[self.pos + 1] == b'!' {
+            self.comment()?;
+            self.space();
+        }
+        let i = self.pos + 2;
+        let n = name.len as usize;
+        if self.src[self.pos] != b'<' || self.src[self.pos + 1] != b'/' || self.src.len() < i + n || !same(self.b(name), &self.src[i..i + n]) {
+            bail!();
+        }
+        self.pos = i + n;
+        self.space();
+        if self.src[self.pos] != b'>' {
+            bail!();
+        }
+        self.pos += 1;
+        Ok(())
+    }
+
     fn end_tag(&mut self, name: &[u8]) -> R<()> {
         let i = self.pos + 2;
         let t = &self.src[self.pos..];
-        if t[0] != b'<' || t[1] != b'/' || t.len() < name.len() + 3 || &t[2..2 + name.len()] != name {
+        if t[0] != b'<' || t[1] != b'/' || t.len() < name.len() + 3 || !same(&t[2..2 + name.len()], name) {
             bail!();
         }
         self.pos = i + name.len();
@@ -297,7 +339,7 @@ impl Model {
         let mut s = Str { off: from as u32, len: (i - from) as u32 };
         self.pos = i;
         self.end_tag(name)?;
-        if self.b(s).windows(3).any(|w| w == b"]]>") {
+        if self.b(s).contains(&b']') && self.b(s).windows(3).any(|w| w == b"]]>") {
             bail!();
         }
         if odd {
@@ -332,7 +374,7 @@ impl Model {
             if odd {
                 self.decoded(s, false)?;
             }
-            if self.b(s).windows(3).any(|w| w == b"]]>") {
+            if self.b(s).contains(&b']') && self.b(s).windows(3).any(|w| w == b"]]>") {
                 bail!();
             }
             self.pos = i;
@@ -340,7 +382,7 @@ impl Model {
                 b'/' => {
                     let name = top;
                     let (a, b) = (name.off as usize, name.len as usize);
-                    if self.src[i + 2..].len() < b || self.src[a..a + b] != self.src[i + 2..i + 2 + b] {
+                    if self.src[i + 2..].len() < b || !same(&self.src[a..a + b], &self.src[i + 2..i + 2 + b]) {
                         bail!();
                     }
                     self.pos = i + 2 + b;
@@ -408,7 +450,7 @@ impl Model {
 
     /// What the prefix stands for.
     pub fn uri(&self, prefix: &[u8]) -> Option<Str> {
-        self.x.ns.iter().rev().find(|n| self.b(n.0) == prefix).map(|n| n.1)
+        self.x.ns.iter().rev().find(|n| same(self.b(n.0), prefix)).map(|n| n.1)
     }
 
     /// Nothing but white space and comments is left.

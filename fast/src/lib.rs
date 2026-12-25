@@ -17,6 +17,7 @@ pub mod num;
 pub mod parse;
 pub mod replay;
 pub mod sbml;
+pub mod split;
 pub mod units;
 pub mod write;
 pub mod xml;
