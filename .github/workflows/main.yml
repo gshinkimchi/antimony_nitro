@@ -492,10 +492,10 @@ jobs:
       # The SBML Test Suite and BioModels round-trips only run on two legs
       # of the matrix, same reasoning as valgrind above: they're slow, and
       # don't need to run on every OS/config combination to be useful.
-      # macos-14-release and windows-latest-release are used since
+      # macos-15-release and windows-latest-release are used since
       # ubuntu-latest-release is already dedicated to valgrind.
       - name: Build Antimony Python wheel for SBML Test Suite round-trip
-        if: matrix.platform.name == 'macos-14-release' || matrix.platform.name == 'windows-latest-release'
+        if: matrix.platform.name == 'macos-15-release' || matrix.platform.name == 'windows-latest-release'
         shell: bash
         run: |
           cd ${RUNNER_WORKSPACE}/install-antimony/bindings/python
@@ -505,7 +505,7 @@ jobs:
           ${{env.python_exe}} -m pip install -r "${GITHUB_WORKSPACE}/src/bindings/python/sbml_test_suite/requirements.txt"
 
       - name: Download SBML Test Suite semantic cases
-        if: matrix.platform.name == 'macos-14-release' || matrix.platform.name == 'windows-latest-release'
+        if: matrix.platform.name == 'macos-15-release' || matrix.platform.name == 'windows-latest-release'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -534,7 +534,7 @@ jobs:
           echo "SBML_TEST_SUITE_DIR=$(dirname "$cases_dir")" >> "${GITHUB_ENV}"
 
       - name: Run SBML Test Suite round-trip tests
-        if: matrix.platform.name == 'macos-14-release' || matrix.platform.name == 'windows-latest-release'
+        if: matrix.platform.name == 'macos-15-release' || matrix.platform.name == 'windows-latest-release'
         shell: bash
         run: |
           cd "${GITHUB_WORKSPACE}/src/bindings/python/sbml_test_suite"
@@ -542,7 +542,7 @@ jobs:
             --sbml-test-suite-dir="${SBML_TEST_SUITE_DIR}"
 
       - name: Upload SBML Test Suite round-trip results
-        if: always() && (matrix.platform.name == 'macos-14-release' || matrix.platform.name == 'windows-latest-release')
+        if: always() && (matrix.platform.name == 'macos-15-release' || matrix.platform.name == 'windows-latest-release')
         uses: actions/upload-artifact@main
         with:
           name: sbml-test-suite-results
@@ -553,19 +553,19 @@ jobs:
       # original vs. round-tripped SBML. Shares the wheel installed for the
       # SBML Test Suite step above; only needs its own requirements on top.
       - name: Install BioModels round-trip test requirements
-        if: matrix.platform.name == 'macos-14-release' || matrix.platform.name == 'windows-latest-release'
+        if: matrix.platform.name == 'macos-15-release' || matrix.platform.name == 'windows-latest-release'
         shell: bash
         run: ${{env.python_exe}} -m pip install -r "${GITHUB_WORKSPACE}/src/bindings/python/biomodels_roundtrip/requirements.txt"
 
       - name: Fetch BioModels SBML/SED-ML files
-        if: matrix.platform.name == 'macos-14-release' || matrix.platform.name == 'windows-latest-release'
+        if: matrix.platform.name == 'macos-15-release' || matrix.platform.name == 'windows-latest-release'
         shell: bash
         run: |
           ${{env.python_exe}} "${GITHUB_WORKSPACE}/src/bindings/python/biomodels_roundtrip/fetch_biomodels.py" \
             --dest "${RUNNER_WORKSPACE}/biomodels"
 
       - name: Run BioModels round-trip tests
-        if: matrix.platform.name == 'macos-14-release' || matrix.platform.name == 'windows-latest-release'
+        if: matrix.platform.name == 'macos-15-release' || matrix.platform.name == 'windows-latest-release'
         shell: bash
         run: |
           cd "${GITHUB_WORKSPACE}/src/bindings/python/biomodels_roundtrip"
@@ -573,7 +573,7 @@ jobs:
             --biomodels-dir="${RUNNER_WORKSPACE}/biomodels"
 
       - name: Upload BioModels round-trip results
-        if: always() && (matrix.platform.name == 'macos-14-release' || matrix.platform.name == 'windows-latest-release')
+        if: always() && (matrix.platform.name == 'macos-15-release' || matrix.platform.name == 'windows-latest-release')
         uses: actions/upload-artifact@main
         with:
           name: biomodels-roundtrip-results
