@@ -5,7 +5,7 @@ import os
 import random
 import mutate
 
-NAMES = 'S1 S2 S3 A B c c2 k1 k2 V n J0 J1 E1 mM u2 x y'.split()
+NAMES = 'S1 S2 S3 A B c c2 k1 k2 V n J0 J1 E1 mM u2 x y default_compartment'.split()
 UNITS = 'mole litre second item metre gram mM u2 substance volume time_unit extent area length dimensionless kelvin liter meter grams volt hour'.split()
 UNARY = 'sin cos tan exp ln log log10 sqrt sqr abs floor ceil factorial arcsin acosh sech not'.split()
 BINARY = 'pow root log max min and or xor plus times minus divide eq lt geq neq delay'.split()

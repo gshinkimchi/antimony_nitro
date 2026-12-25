@@ -417,7 +417,8 @@ pub struct Model {
     pub ann: u32,
     /// Where to go on with the numbers of `_J0`, `_E0`, `_con0`, `_objective0`.
     pub next_number: [u32; 4],
-    pub explicit_default: bool,
+    /// The variable `default_compartment` if there is one, or NONE.
+    pub explicit_default: u32,
 
     pub by_type: [Vec<u32>; 11],
     pub need_default: bool,
@@ -483,7 +484,7 @@ impl Model {
         self.ann = NONE;
         self.next_number = [0; 4];
         self.fbc.clear();
-        self.explicit_default = false;
+        self.explicit_default = NONE;
         for l in &mut self.by_type {
             l.clear();
         }

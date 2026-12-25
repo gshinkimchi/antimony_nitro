@@ -1,19 +1,37 @@
-# libAntimony
-[![GitHub version](https://badge.fury.io/gh/sys-bio%2Fantimony.svg)](http://badge.fury.io/gh/sys-bio%2Fantimony)
-[![Build Status](https://github.com/sys-bio/antimony/actions/workflows/main.yml/badge.svg)](https://github.com/sys-bio/antimony/actions/workflows/main.yml/badge.svg)
-[![PyPI version](https://badge.fury.io/py/antimony.svg)](https://badge.fury.io/py/antimony)
-[![License](https://img.shields.io/badge/License-BSD%203--Clause-blue.svg)](https://opensource.org/licenses/BSD-3-Clause)
+# antimony_nitro
 
- <table style="width:100%">
-  <tr>
-    <td><img alt="PyPI - Downloads", src="https://img.shields.io/pypi/dm/antimony"></td>
-    <td><img alt="Funding", src="https://img.shields.io/badge/Funding-NIH%20(GM081070)-blue"></td>
-    <td><img alt="Funding", src="https://img.shields.io/badge/Funding-NIH%20(GM123032)-blue"></td>
-    <td><img alt="Funding", src="https://img.shields.io/badge/Funding-NIBIB%20(EB028887)-blue"></td>
-    <td><img alt="Funding", src="https://img.shields.io/badge/Funding-NSF%20(1933453)-blue"></td>
-    <td><img alt="Funding", src="https://img.shields.io/badge/Funding-NIH%20(P41GM109824)-blue"></td>
-   </tr>
-</table>
+A faster [Antimony](https://github.com/sys-bio/antimony), with fixes for problems that its users reported. The functions and their results are the same, so programs that use Antimony don't need to change.
+
+This is an independent fork of Antimony 3.3.0 by Lucian Smith, Herbert Sauro and others. It isn't affiliated with or endorsed by them. Please report problems with this fork here, not to the original project.
+
+## Speed
+
+@SPEED@
+
+## What else is different
+
+- Problems that users reported: slow layouts ([191](https://github.com/sys-bio/antimony/issues/191)), `uncertParameter` without a value ([190](https://github.com/sys-bio/antimony/issues/190)), `const` with a rule ([189](https://github.com/sys-bio/antimony/issues/189)), expressions over several lines ([188](https://github.com/sys-bio/antimony/issues/188)), arrowhead styles ([121](https://github.com/sys-bio/antimony/issues/121)) and replaced stoichiometries ([63](https://github.com/sys-bio/antimony/issues/63)).
+- Problems found while testing: `revertTo` damaged models that use conversion factors. In files with several models, the earlier ones lost `model.conversionFactor` and layout colors. Charges of species were read as 0 from SBML files with version 1 or 2 of the `fbc` package. Layouts in submodels were lost, and some layouts never finished loading.
+- libSBML's warnings are given once instead of twice.
+- The same model always gets the same automatic layout.
+
+Not done: CellML 2 ([86](https://github.com/sys-bio/antimony/issues/86)) and a Matlab tab in the editor ([26](https://github.com/sys-bio/antimony/issues/26)).
+
+## Building it
+
+There is no package on PyPI: `pip install antimony` installs the original. Follow [Building from Source](#building-from-source) below, with this repository in place of the original. If [Rust](https://rustup.rs) is installed, the fast path is included. Without it, everything still works, but only with the smaller improvements in the C++ code. `-DWITH_RUST_FAST_PATH=ON` makes the build stop if Rust is missing.
+
+## More
+
+- [docs/results.md](docs/results.md): all measurements, and how the results were checked
+- [docs/architecture.md](docs/architecture.md): how the code is put together
+- [docs/competitive-brief.md](docs/competitive-brief.md): what users struggle with, and other tools
+- [fast/README.md](fast/README.md): the Rust fast path
+- [benchmark/README.md](benchmark/README.md): how to repeat the measurements
+
+---
+
+The rest of this page is from the original project.
 
 # Summary
 Antimony is a human-readable, human-writable modular model definition language, letting you create SBML models with a simple text interface, i.e.
