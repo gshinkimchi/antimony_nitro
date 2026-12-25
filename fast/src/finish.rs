@@ -35,6 +35,7 @@ impl Model {
         self.check_formulas()?;
         self.check_reactions()?;
         self.check_events()?;
+        self.finish_fbc()?;
         self.need_default = !self.explicit_default
             && self.by_type[Ty::Spec as usize].iter().any(|v| self.place(*v) == NONE);
         self.declared_modifiers();
@@ -224,7 +225,7 @@ impl Model {
                 let c = match x.ty {
                     Ty::Undef => x.cn != Cn::Var,
                     Ty::Spec => x.cn == Cn::Const,
-                    Ty::Rxn | Ty::Int | Ty::Evt => false,
+                    Ty::Rxn | Ty::Int | Ty::Evt | Ty::Gene | Ty::Con => false,
                     Ty::Unit => true,
                     _ => match x.cn {
                         Cn::Const => true,
@@ -248,7 +249,7 @@ impl Model {
     fn check_formula(&self, f: &Formula) -> R<()> {
         for v in &self.fvars[f.v0 as usize..f.v1 as usize] {
             match self.vars[*v as usize].ty {
-                Ty::Evt | Ty::Int => bail!(),
+                Ty::Evt | Ty::Int | Ty::Gene | Ty::Con => bail!(),
                 Ty::Unit if !f.units => bail!(),
                 _ => {}
             }

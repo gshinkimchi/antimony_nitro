@@ -20,6 +20,10 @@ pub const K_AT: u32 = 12;
 pub const K_AFTER: u32 = 13;
 pub const K_FUNCTION: u32 = 14;
 pub const K_UNIT: u32 = 15;
+pub const K_CONSTRAINT: u32 = 16;
+pub const K_MAXIMIZE: u32 = 17;
+pub const K_MINIMIZE: u32 = 18;
+pub const K_GENE: u32 = 19;
 /// Words of constructs that only the C++ implementation handles.
 pub const K_OTHER: u32 = 99;
 
@@ -131,8 +135,11 @@ fn special(b: &[u8]) -> (u8, u8) {
         b"after" => kw(K_AFTER),
         b"function" => kw(K_FUNCTION),
         b"unit" => kw(K_UNIT),
-        b"DNA" | b"gene" | b"geneProduct" | b"operator" | b"import" | b"event" | b"delete" | b"constraint"
-        | b"maximize" | b"minimize" => kw(K_OTHER),
+        b"constraint" => kw(K_CONSTRAINT),
+        b"maximize" => kw(K_MAXIMIZE),
+        b"minimize" => kw(K_MINIMIZE),
+        b"geneProduct" => kw(K_GENE),
+        b"DNA" | b"gene" | b"operator" | b"import" | b"event" | b"delete" => kw(K_OTHER),
         b"true" | b"True" | b"TRUE" => c(N_TRUE),
         b"false" | b"False" | b"FALSE" => c(N_FALSE),
         b"pi" => c(N_PI),

@@ -23,13 +23,14 @@ fn main() {
             }
         }
         Some("--time") => {
+            let seconds = std::env::var("LOOP").map_or(0.5, |s| s.parse().unwrap());
             for f in &args[1..] {
                 let text = std::fs::read(f).unwrap();
                 let (mut load, mut write) = (f64::MAX, f64::MAX);
                 let mut out = Vec::new();
                 let start = Instant::now();
                 let mut n = 0;
-                while n < 5 || start.elapsed().as_secs_f64() < 0.5 {
+                while n < 5 || start.elapsed().as_secs_f64() < seconds {
                     let t = Instant::now();
                     if let Err(e) = m.load(&text) {
                         println!("{f}: declined at {e}");

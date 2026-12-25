@@ -377,6 +377,9 @@ impl Model {
         if x.ty == t || t == Ty::Undef {
             return Ok(());
         }
+        if matches!(x.ty, Ty::Gene | Ty::Con) || matches!(t, Ty::Gene | Ty::Con) && x.ty != Ty::Undef {
+            bail!();
+        }
         if t == Ty::Spec && x.ft != FT::Initial {
             x.cn = Cn::Const;
         }
@@ -402,7 +405,7 @@ impl Model {
 
     fn set_const(&mut self, v: u32, c: Cn) -> R<()> {
         let x = &mut self.vars[v as usize];
-        if matches!(x.ty, Ty::Rxn | Ty::Int | Ty::Evt | Ty::Unit) {
+        if matches!(x.ty, Ty::Rxn | Ty::Int | Ty::Evt | Ty::Unit | Ty::Gene | Ty::Con) {
             bail!();
         }
         x.cn = c;
@@ -433,11 +436,14 @@ impl Model {
         Ok(())
     }
 
-    fn set_formula(&mut self, v: u32, mut f: Formula) -> R<()> {
+    pub fn set_formula(&mut self, v: u32, mut f: Formula) -> R<()> {
         let x = self.vars[v as usize];
         match x.ty {
             Ty::Undef => self.vars[v as usize].ty = Ty::Form,
             Ty::Form | Ty::Comp | Ty::Spec | Ty::Stoi => {}
+            Ty::Gene if f.root != NONE && self.nodes[f.root as usize].op == N_NAME && f.v1 == f.v0 + 1 => {
+                self.set_type(self.fvars[f.v0 as usize], Ty::Spec)?;
+            }
             _ => bail!(),
         }
         if x.ft == FT::Assign || !self.replaceable(&x.val) {
@@ -614,11 +620,21 @@ impl Model {
     fn statement(&mut self) -> R<()> {
         match self.tk.k {
             T_WORD | b'$' => self.about_variable(),
-            T_NUM | T_REV | T_IRR | T_INHIBITS | T_ACTIVATES => self.reaction(NONE, NONE),
+            b'-' => self.constraint(NONE),
+            T_NUM => {
+                if matches!(self.peek()?.k, b'<' | b'>' | T_LE | T_GE) {
+                    return self.constraint(NONE);
+                }
+                self.reaction(NONE, NONE)
+            }
+            T_REV | T_IRR | T_INHIBITS | T_ACTIVATES => self.reaction(NONE, NONE),
             T_KW => match self.tk.v {
                 K_SPECIES | K_COMPARTMENT | K_FORMULA | K_REACTION | K_VAR | K_CONST | K_SUBST => self.declaration(),
                 K_UNIT => self.unit(),
                 K_AT => self.event(NONE),
+                K_CONSTRAINT => self.named_constraint(),
+                K_MAXIMIZE | K_MINIMIZE => self.objective(NONE),
+                K_GENE => self.gene_products(),
                 _ => bail!(),
             },
             _ => bail!(),
@@ -626,6 +642,8 @@ impl Model {
     }
 
     fn about_variable(&mut self) -> R<()> {
+        let old = self.vars.len();
+        let plain = self.tk.k == T_WORD;
         let (v, placed) = self.var_maybe_in()?;
         if self.setting(v)? {
             return Ok(());
@@ -634,10 +652,11 @@ impl Model {
             b':' => {
                 self.next()?;
                 if self.tk.k == T_KW {
-                    if self.tk.v != K_AT {
-                        bail!();
-                    }
-                    return self.event(v);
+                    return match self.tk.v {
+                        K_AT => self.event(v),
+                        K_MAXIMIZE | K_MINIMIZE => self.objective(v),
+                        _ => bail!(),
+                    };
                 }
                 self.reaction(v, NONE)
             }
@@ -677,11 +696,25 @@ impl Model {
                     self.rxns[r as usize].sbo = n;
                     return Ok(());
                 }
-                if self.tk.k != T_WORD || !self.b(self.tk.s).eq_ignore_ascii_case(b"sboterm") {
+                let formula = self.tk.k == T_KW && self.tk.v == K_FORMULA;
+                if self.tk.k != T_WORD && !formula {
                     bail!();
                 }
+                let field = self.b(self.tk.s).to_ascii_lowercase();
                 self.next()?;
-                self.vars[v as usize].sbo = self.sbo_value()?;
+                match &field[..] {
+                    b"sboterm" => self.vars[v as usize].sbo = self.sbo_value()?,
+                    b"geneproductassociation" | b"gpa" => self.gene_association(v)?,
+                    b"associatedspecies" => {
+                        self.set_type(v, Ty::Gene)?;
+                        if self.tk.k != b'=' || !self.setting(v)? {
+                            bail!();
+                        }
+                    }
+                    b"charge" => self.chemistry(v, true)?,
+                    b"formula" | b"chemicalformula" => self.chemistry(v, false)?,
+                    _ => bail!(),
+                }
                 Ok(())
             }
             T_WORD => {
@@ -695,6 +728,9 @@ impl Model {
                 self.reaction(NONE, v)
             }
             b'+' | b'-' | T_REV | T_IRR | T_INHIBITS | T_ACTIVATES => self.reaction(NONE, v),
+            // Without `constraint` there is no `==`, and a new variable comes
+            // after those in the rest.
+            k if plain && k != T_EQ && crate::fbc::compares(k) && self.vars.len() == old => self.constraint(v),
             _ => bail!(),
         }
     }
@@ -845,7 +881,7 @@ impl Model {
         if acts && (kl.kind != FK::Empty || comp != NONE || left == right) {
             bail!();
         }
-        let v = if name == NONE { self.numbered(b"_J", true) } else { name };
+        let v = if name == NONE { self.numbered(b"_J", 0) } else { name };
         for i in p0..left {
             if acts && self.parts[i as usize].sv != NONE {
                 bail!();
@@ -864,16 +900,16 @@ impl Model {
             self.set_type(self.parts[i as usize].sp, if acts { Ty::Form } else { Ty::Spec })?;
         }
         self.vars[v as usize].px = self.rxns.len() as u32;
-        self.rxns.push(Rxn { var: v, arrow, sbo: 0, kl, p0, left, right });
+        self.rxns.push(Rxn { var: v, arrow, sbo: 0, kl, p0, left, right, bounds: [NONE; 2], genes: NONE });
         if comp != NONE {
             self.set_comp(v, comp)?;
         }
         Ok(())
     }
 
-    fn numbered(&mut self, prefix: &[u8], rxn: bool) -> u32 {
+    pub fn numbered(&mut self, prefix: &[u8], kind: usize) -> u32 {
         loop {
-            let n = if rxn { &mut self.next_rxn } else { &mut self.next_evt };
+            let n = &mut self.next_number[kind];
             let mut name = prefix.to_vec();
             name.extend_from_slice(n.to_string().as_bytes());
             *n += 1;
@@ -933,7 +969,7 @@ impl Model {
         if trig.kind == FK::Empty || trig.units || delay.units {
             bail!();
         }
-        let v = if name == NONE { self.numbered(b"_E", false) } else { name };
+        let v = if name == NONE { self.numbered(b"_E", 1) } else { name };
         let x = self.vars[v as usize];
         if x.px != NONE || x.val.kind != FK::Empty || x.ft != FT::Initial {
             bail!();
