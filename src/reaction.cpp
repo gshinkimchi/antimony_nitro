@@ -146,13 +146,12 @@ string AntimonyReaction::ToDelimitedStringWithStrands(std::string cc, vector<pai
   string retval;
 
   Module* module = g_registry.GetModule(m_module);
-  assert(module != NULL);
-  Variable* actualvar = module->GetVariable(m_name);
+  //A deleted reaction may be from a module that is gone.
+  Variable* actualvar = (module == NULL) ? NULL : module->GetVariable(m_name);
   if (actualvar != NULL) {
     retval += actualvar->GetNameDelimitedBy(cc);
   }
   else {
-    assert(false); //Should be clean...
     for (size_t i=0; i<m_name.size(); i++) {
       if (i>0) retval += cc;
       retval += m_name[i];
@@ -167,19 +166,18 @@ string AntimonyReaction::ToDelimitedStringWithEllipses(std::string cc) const
   string retval;
 
   Module* module = g_registry.GetModule(m_module);
-  assert(module != NULL);
-  Variable* actualvar = module->GetVariable(m_name);
+  //A deleted reaction may be from a module that is gone.
+  Variable* actualvar = (module == NULL) ? NULL : module->GetVariable(m_name);
   if (actualvar != NULL) {
     retval += actualvar->GetNameDelimitedBy(cc);
   }
   else {
-    assert(false); //Should be clean...
     for (size_t i=0; i<m_name.size(); i++) {
       if (i>0) retval += cc;
       retval += m_name[i];
     }
   }
-  if (actualvar->GetCompartment() != NULL) {
+  if (actualvar != NULL && actualvar->GetCompartment() != NULL) {
     retval += " in " + actualvar->GetCompartment()->GetNameDelimitedBy(cc);
   }
   retval += ": " + m_left.ToStringDelimitedBy(cc) + " " + RDToString(m_divider) + " " + m_right.ToStringDelimitedBy(cc) + "; " + m_formula.ToDelimitedStringWithEllipses(cc) + ";";

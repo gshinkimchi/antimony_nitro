@@ -57,6 +57,7 @@ private:
 
   long m_current; //The file handle of the model in 'm_model', or 0.
   bool m_sbml; //Whether that was loaded from SBML.
+  bool m_gavePlainSBML; //Whether GetSBML was used since.
   std::map<long, Source> m_sources; //Models that were replaced before anything needed their Modules.
 
   long Load(const char* model, size_t length, bool sbml);

@@ -724,6 +724,31 @@ void checkConsistencyExceptUnits(SBMLDocument* doc)
   }
 }
 
+// libSBML throws an exception for some elements if the document's namespace is that of another version.
+template <class Reader> static SBMLDocument* readDocument(Reader read, const char* what)
+{
+  try
+  {
+    return read(what);
+  }
+  catch (const std::exception& e)
+  {
+    SBMLDocument* doc = new SBMLDocument(3, 1);
+    doc->getErrorLog()->logError(NotSchemaConformant, 3, 1, string("The namespace, the level and the version of the document do not fit together.  ") + e.what());
+    return doc;
+  }
+}
+
+SBMLDocument* readDocumentFromString(const char* sbml)
+{
+  return readDocument(readSBMLFromString, sbml);
+}
+
+SBMLDocument* readDocumentFromFile(const char* filename)
+{
+  return readDocument(readSBML, filename);
+}
+
 void removeSBOErrors(SBMLDocument* doc)
 {
     SBMLErrorLog* log = doc->getErrorLog();

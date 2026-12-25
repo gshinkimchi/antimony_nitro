@@ -39,6 +39,7 @@ impl Model {
             }
         }
         self.fix_names()?;
+        self.check_made_metaids()?;
         let o = self.sb.model.unwrap();
         self.disp = o.name;
         if self.b(self.disp).contains(&b'"') {
@@ -202,7 +203,11 @@ impl Model {
         for (i, name) in WHOLE.iter().enumerate() {
             let kind = self.sb.whole[i];
             if kind != NONE && self.sym_name(kind) != *name {
-                let s = self.intern_new(name);
+                // `time` is the same unit as `time_unit`.
+                let s = match self.sb.units.iter().find(|u| self.sym_name(u.0.id) == *name) {
+                    Some(u) => u.0.id,
+                    None => self.intern_new(name),
+                };
                 let v = self.var(s);
                 self.define_unit(v, &[Elem { kind, exp: 1.0, mult: 1.0, scale: 0 }])?;
             }
@@ -370,7 +375,7 @@ impl Model {
                 }
                 let arrow = match m.o.sbo {
                     20 | 206 | 207 | 597 | 638 | 639 | 640 => Arrow::Inhibits,
-                    459 | 13 | 21 | 460 | 461 | 462 | 533..=537 | 636 | 637 | 671 => Arrow::Activates,
+                    459 | 13 | 21 | 460 | 461 | 462 | 533..=535 | 636 | 637 | 671 => Arrow::Activates,
                     _ => Arrow::Influences,
                 };
                 let name = self.keep(format!("_I{made}").as_bytes());

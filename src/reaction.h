@@ -45,6 +45,7 @@ public:
         ReactantList* GetRight()       {return &m_right;};
   Formula* GetFormula();
   rd_type GetType() const {return m_divider;};
+  bool HasName() const {return !m_name.empty();}
   bool IsEmpty() const;
   bool LeftIsEmpty() const;
 

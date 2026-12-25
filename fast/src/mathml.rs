@@ -99,6 +99,7 @@ impl Model {
             bail!();
         }
         let n = self.math()?;
+        self.sb.mixed |= self.is_truth(n) != (of == b"trigger");
         self.end_of(of)?;
         Ok(n)
     }
@@ -109,6 +110,12 @@ impl Model {
         let n = self.math_node(0)?;
         self.end_of(b"math")?;
         Ok(n)
+    }
+
+    /// Whether this is true or false rather than a number. A `piecewise` of
+    /// truth values counts as mixed up.
+    pub fn is_truth(&self, n: u32) -> bool {
+        matches!(self.nodes[n as usize].op, N_AND..=N_GE | N_TRUE | N_FALSE)
     }
 
     /// The text of a number.
@@ -227,7 +234,8 @@ impl Model {
         Ok(())
     }
 
-    /// The URL of a csymbol. Its text says nothing.
+    /// The URL of a csymbol. libSBML takes its text for a name when it looks
+    /// for formulas that depend on each other.
     fn csymbol(&mut self) -> R<&'static [u8]> {
         const URLS: [&[u8]; 2] = [b"http://www.sbml.org/sbml/symbols/time", b"http://www.sbml.org/sbml/symbols/delay"];
         if self.x.empty || self.x.attrs.len() != 2 {
@@ -241,7 +249,15 @@ impl Model {
                 _ => bail!(),
             }
         }
-        self.text(b"csymbol")?;
+        let t = self.text(b"csymbol")?;
+        let t = self.trimmed(t);
+        if t.len == 0 {
+            bail!();
+        }
+        let s = self.intern(t);
+        if !self.sb.csymbols.contains(&s) {
+            self.sb.csymbols.push(s);
+        }
         match url {
             Some(u) => Ok(u),
             _ => bail!(),
@@ -352,12 +368,14 @@ impl Model {
     }
 
     /// Reads the arguments up to an end tag. `call` is for those of the
-    /// model's own functions.
-    fn arguments(&mut self, depth: u32, call: bool) -> R<(u16, u32, u32)> {
+    /// model's own functions. `truth` says which of them, the first and so on
+    /// or the second and so on, are true or false rather than numbers.
+    fn arguments(&mut self, depth: u32, call: bool, truth: [bool; 2]) -> R<(u16, u32, u32)> {
         let (mut n, mut first, mut last) = (0u16, NONE, NONE);
         while self.child()? {
             let number = self.b(self.x.name) == b"cn";
             let k = self.math_node(depth + 1)?;
+            self.sb.mixed |= self.is_truth(k) != truth[n as usize & 1];
             if call && self.nodes[k as usize].op == N_REAL {
                 // Antimony writes these anew. If it is what another function
                 // gives, that depends on which one it looks at first.
@@ -392,7 +410,7 @@ impl Model {
             None => match self.b(name) {
                 b"ci" => {
                     let f = self.ci()?;
-                    let (n, first, _) = self.arguments(depth, true)?;
+                    let (n, first, _) = self.arguments(depth, true, [false; 2])?;
                     self.end_of(b"apply")?;
                     return self.inlined(f, n, first);
                 }
@@ -400,7 +418,7 @@ impl Model {
                     if self.csymbol()? != b"http://www.sbml.org/sbml/symbols/delay" {
                         bail!();
                     }
-                    let (n, a, b) = self.arguments(depth, false)?;
+                    let (n, a, b) = self.arguments(depth, false, [false; 2])?;
                     self.end_of(b"apply")?;
                     if n != 2 {
                         bail!();
@@ -419,7 +437,7 @@ impl Model {
         if op == N_LOG || op == N_ROOT {
             return self.log_or_root(op, depth);
         }
-        let (n, a, b) = self.arguments(depth, false)?;
+        let (n, a, b) = self.arguments(depth, false, [matches!(op, N_AND..=N_NOT); 2])?;
         self.end_of(b"apply")?;
         let good = match op {
             N_PLUS | N_TIMES | N_AND | N_OR | N_XOR => n >= 2,
@@ -457,6 +475,7 @@ impl Model {
             self.push(N_INT, false, 0, t.off, t.len)
         };
         let second = self.math_node(depth + 1)?;
+        self.sb.mixed |= self.is_truth(first) || self.is_truth(second);
         self.end_of(b"apply")?;
         self.nodes[first as usize].next = second;
         Ok(self.push(op, false, 2, first, second))
@@ -479,7 +498,7 @@ impl Model {
                 bail!();
             }
             done = count == 1;
-            let (k, a, b) = self.arguments(depth, false)?;
+            let (k, a, b) = self.arguments(depth, false, [false, true])?;
             if k != count {
                 bail!();
             }
@@ -493,9 +512,12 @@ impl Model {
             n += k;
         }
         self.end_of(b"piecewise")?;
+        if n < 2 {
+            bail!();
+        }
         // What Antimony's `%` becomes in SBML is made a `%` again.
         let start = self.nodes[first as usize];
-        if n < 2 || (n == 3 && start.op == N_MINUS && start.n == 2 && self.nodes[start.next as usize].op == N_XOR) {
+        if n == 3 && start.op == N_MINUS && start.n == 2 && self.nodes[start.next as usize].op == N_XOR {
             bail!();
         }
         Ok(self.push(N_PIECEWISE, false, n, first, last))

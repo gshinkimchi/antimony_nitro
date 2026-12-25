@@ -362,6 +362,9 @@ void Annotated::AppendNotes(const std::vector<std::string>& resources)
             // from an Antimony script), so any cached HTML no longer
             // corresponds to the current text.
             m_notesHTML.clear();
+            if (resources[r].find("&#") != string::npos) {
+                g_registry.SetNotesHaveReferences();
+            }
         }
     }
 }

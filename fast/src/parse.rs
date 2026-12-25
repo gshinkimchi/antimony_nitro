@@ -329,9 +329,8 @@ impl Model {
         let kind = self.intern_new(unit[0].0);
         self.default_unit(v, kind, unit[0].1);
         let k = self.var(kind);
-        // Only fails for a name that is something else already; `finish`
-        // then finds a unit that is not one.
-        let _ = self.set_type(k, Ty::Unit);
+        // Fails for a name that is something else already.
+        self.unit_clash |= self.set_type(k, Ty::Unit).is_err();
         v
     }
 

@@ -39,6 +39,7 @@ FastPath::FastPath()
   , m_model(antimony_fast_new())
   , m_current(0)
   , m_sbml(false)
+  , m_gavePlainSBML(false)
 {
 }
 
@@ -53,6 +54,7 @@ long FastPath::Load(const char* model, size_t length, bool sbml)
   if (!antimony_fast_load(m_model, model, length, sbml)) return 0;
   g_registry.SetError("");
   m_sbml = sbml;
+  m_gavePlainSBML = false;
   m_current = static_cast<long>(g_registry.ReserveModuleSet());
   return m_current;
 }
@@ -119,6 +121,7 @@ char* FastPath::GetSBML(const char* moduleName, Place place)
   if (g_registry.GetWriteTimestampToSBML() || !g_registry.GetWriteNameToSBML()) return NULL;
   static const string header = string("<!-- Created by libAntimony version ") + LIBANTIMONY_VERSION_STRING
     + " with libSBML version " + libsbml::getLibSBMLDottedVersion() + ". -->";
+  m_gavePlainSBML = true;
   return antimony_fast_sbml(m_model, header.data(), header.size(), place);
 }
 
@@ -145,6 +148,10 @@ void FastPath::BuildModules()
   long handle = m_current;
   m_current = 0;
   Build(handle, Current());
+  if (m_gavePlainSBML) {
+    //What C++ code would have by now.  See Registry::PrepareForChange.
+    g_registry.GetMainModule()->GetSBML(false);
+  }
 }
 
 bool FastPath::RevertTo(long handle)
@@ -187,7 +194,7 @@ void FastPath::Build(long handle, const Source& source)
 
 #else //Without Rust, the C++ code does everything.
 
-FastPath::FastPath() : m_registryIsClear(false), m_model(NULL), m_current(0), m_sbml(false) {}
+FastPath::FastPath() : m_registryIsClear(false), m_model(NULL), m_current(0), m_sbml(false), m_gavePlainSBML(false) {}
 FastPath::~FastPath() {}
 long FastPath::LoadString(const char*) { return 0; }
 long FastPath::LoadFile(const char*) { return 0; }
