@@ -10,19 +10,21 @@ Antimony comes with [its own benchmark](src/test/runtime_evaluation/evaluation.p
 
 | | Antimony 3.3.0 | antimony_nitro | |
 |---|---:|---:|---:|
-| SBML to Antimony | 20.05 s | 18.8 ms | **1,066 times faster** |
-| Antimony to SBML | 13.70 s | 17.5 ms | **783 times faster** |
-| Both | 33.75 s | 36.3 ms | **930 times faster** |
+| SBML to Antimony | 19.48 s | 18.4 ms | **1,058 times faster** |
+| Antimony to SBML | 13.30 s | 16.8 ms | **790 times faster** |
+| Both | 32.78 s | 35.3 ms | **930 times faster** |
 
 This isn't the speedup for every model:
 
-- It comes from a new implementation in Rust, the *fast path*, which uses several processor cores for large models. On one core, these totals are about 410 times faster instead.
+- It comes from a new implementation in Rust, the *fast path*, which uses several processor cores for large models. On one core, these totals are about 430 times faster instead.
 - The fast path only accepts models that it is sure to convert exactly like the original. For others, such as models with submodels or a layout, the C++ code runs as before. That code got faster too, but by far less.
-- For small models, less of the time can be saved. Of the 1,183 BioModels in this repository, 95% take the fast path from Antimony to SBML, and the typical one is about 280 times faster.
+- Most models are smaller, and less of their time can be saved. Of the 1,075 SBML files of BioModels, 82% take the fast path to Antimony, and the typical one is about 115 times faster. From Antimony to SBML, 96% of the BioModels in this repository take it, and the typical one is about 270 times faster.
 
 [docs/results.md](docs/results.md) has the details.
 
 ## What else is different
+
+The output is the same as the original's, byte for byte, except for the fixes below. [How this was checked](docs/results.md#is-the-output-the-same).
 
 - Problems that users reported: slow layouts ([191](https://github.com/sys-bio/antimony/issues/191)), `uncertParameter` without a value ([190](https://github.com/sys-bio/antimony/issues/190)), `const` with a rule ([189](https://github.com/sys-bio/antimony/issues/189)), expressions over several lines ([188](https://github.com/sys-bio/antimony/issues/188)), arrowhead styles ([121](https://github.com/sys-bio/antimony/issues/121)) and replaced stoichiometries ([63](https://github.com/sys-bio/antimony/issues/63)).
 - Wrong results, found while testing:
