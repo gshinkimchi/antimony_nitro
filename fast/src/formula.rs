@@ -37,10 +37,10 @@ impl Model {
             _ => bail!(),
         }
         let mut f = Formula { root, kind: FK::General, units: !self.unit_syms.is_empty(), v0, v1: self.fvars.len() as u32, ..EMPTY };
-        if self.not_finite && count != 1 {
+        let r = self.nodes[root as usize];
+        if self.not_finite && count != 1 + r.neg as u32 {
             bail!();
         }
-        let r = self.nodes[root as usize];
         match r.op {
             N_INT | N_REAL | N_E if count == 1 + r.neg as u32 => {
                 f.kind = FK::Number;
@@ -49,6 +49,7 @@ impl Model {
             }
             N_INF | N_NAN => {
                 f.kind = FK::Number;
+                f.neg = r.neg;
                 f.val = self.keep(if r.op == N_INF { b"INF" } else { b"NaN" });
             }
             N_DIV | N_TIMES if r.n == 2 => {
@@ -206,6 +207,10 @@ impl Model {
                     N_UNITS => {
                         let c = &mut self.nodes[d.a as usize];
                         c.neg = !c.neg;
+                        Ok(n)
+                    }
+                    N_INF if !d.neg => {
+                        self.nodes[n as usize].neg = true;
                         Ok(n)
                     }
                     N_INF | N_NAN => bail!(),

@@ -4,6 +4,7 @@
 //! anything that they are not sure to treat exactly as libAntimony does, and
 //! the caller then falls back to the C++ implementation.
 
+pub mod fbc;
 pub mod finish;
 pub mod formula;
 pub mod lex;

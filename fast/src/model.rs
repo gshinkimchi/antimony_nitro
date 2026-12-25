@@ -77,6 +77,9 @@ pub enum Ty {
     Stoi,
     /// An interaction: a reaction-like arrow that points at a reaction.
     Int,
+    /// A constraint.
+    Con,
+    Gene,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -159,7 +162,7 @@ pub struct Var {
     pub sup: u32,
     pub disp: Str,
     pub ann: u32,
-    /// Index of its reaction, event or unit definition.
+    /// Index of its reaction, event, unit definition or chemistry.
     pub px: u32,
     pub rate: u32,
     pub val: Formula,
@@ -202,6 +205,10 @@ pub struct Rxn {
     pub p0: u32,
     pub left: u32,
     pub right: u32,
+    /// Symbols of the parameters that bound its flux, from below and above.
+    pub bounds: [u32; 2],
+    /// Root of its gene product association.
+    pub genes: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -316,11 +323,11 @@ pub struct Model {
     pub disp: Str,
     pub sbo: u32,
     pub ann: u32,
-    pub next_rxn: u32,
-    pub next_evt: u32,
+    /// Where to go on with the numbers of `_J0`, `_E0`, `_con0`, `_objective0`.
+    pub next_number: [u32; 4],
     pub explicit_default: bool,
 
-    pub by_type: [Vec<u32>; 9],
+    pub by_type: [Vec<u32>; 11],
     pub need_default: bool,
     /// Sorted by reaction.
     pub modifiers: Vec<Modifier>,
@@ -328,6 +335,7 @@ pub struct Model {
     pub subst_units: Vec<u32>,
     pub redirects: Vec<(u32, u32)>,
     pub canon: Vec<Option<UnitDef>>,
+    pub fbc: crate::fbc::Fbc,
 }
 
 impl Model {
@@ -370,8 +378,8 @@ impl Model {
         self.disp = Str::default();
         self.sbo = 0;
         self.ann = NONE;
-        self.next_rxn = 0;
-        self.next_evt = 0;
+        self.next_number = [0; 4];
+        self.fbc.clear();
         self.explicit_default = false;
         for l in &mut self.by_type {
             l.clear();

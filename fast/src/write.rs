@@ -31,6 +31,14 @@ macro_rules! put {
     ($w:expr, $($part:expr),*) => {{ $( $w.o.extend_from_slice($part.as_ref()); )* }};
 }
 
+fn yes(b: bool) -> &'static str {
+    if b {
+        "true"
+    } else {
+        "false"
+    }
+}
+
 /// Writes the model. `header` names the versions of the libraries.
 pub fn write(m: &Model, header: &[u8], o: Vec<u8>) -> R<Vec<u8>> {
     let mut w = Writer { m, o };
@@ -57,11 +65,20 @@ impl Writer<'_> {
 
     fn document(&mut self, header: &[u8]) -> R<()> {
         let m = self.m;
-        put!(self, b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n", header, b"\n<sbml xmlns=\"http://www.sbml.org/sbml/level3/version2/core\" level=\"3\" version=\"2\">\n  <model metaid=\"", m.b(m.id), b"\"");
+        put!(self, b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n", header, b"\n<sbml xmlns=\"http://www.sbml.org/sbml/level3/version2/core\"");
+        if m.fbc.used {
+            put!(self, b" xmlns:fbc=\"http://www.sbml.org/sbml/level3/version1/fbc/version3\" level=\"3\" version=\"2\" fbc:required=\"false\"");
+        } else {
+            put!(self, b" level=\"3\" version=\"2\"");
+        }
+        put!(self, b">\n  <model metaid=\"", m.b(m.id), b"\"");
         self.sbo(m.sbo);
         put!(self, b" id=\"", m.b(m.id), b"\"");
         self.display(m.disp);
         self.model_units();
+        if m.fbc.used {
+            put!(self, b" fbc:strict=\"", yes(m.fbc.strict), b"\"");
+        }
         let from = self.o.len();
         self.o.push(b'>');
         self.about(m.ann, None, 2)?;
@@ -74,6 +91,8 @@ impl Writer<'_> {
         self.rules();
         self.reactions()?;
         self.events()?;
+        self.objectives();
+        self.gene_products();
         if self.o.len() == from + 1 {
             self.o.truncate(from);
             put!(self, b"/>\n</sbml>\n");
@@ -469,6 +488,15 @@ impl Writer<'_> {
             } else {
                 put!(self, b" boundaryCondition=\"false\" constant=\"false\"");
             }
+            if x.px != NONE {
+                let c = &m.fbc.species[x.px as usize];
+                if c.charge.len > 0 {
+                    put!(self, b" fbc:charge=\"", if c.negative { "-" } else { "" }, m.b(c.charge), b"\"");
+                }
+                if c.formula.len > 0 {
+                    put!(self, b" fbc:chemicalFormula=\"", m.b(c.formula), b"\"");
+                }
+            }
             self.close(b"species", x.ann, name)?;
         }
         put!(self, b"\n    </listOfSpecies>");
@@ -487,11 +515,14 @@ impl Writer<'_> {
     fn parameters(&mut self) -> R<()> {
         let m = self.m;
         let (known, unknown) = (&m.by_type[Ty::Form as usize], &m.by_type[Ty::Undef as usize]);
-        if known.is_empty() && unknown.is_empty() {
+        if known.is_empty() && unknown.is_empty() && m.fbc.params.is_empty() {
             return Ok(());
         }
         put!(self, b"\n    <listOfParameters>");
-        for v in known.iter().chain(unknown) {
+        for (i, v) in known.iter().chain(unknown).enumerate() {
+            if i == known.len() {
+                self.flux_parameters();
+            }
             let x = &m.vars[*v as usize];
             let name = m.var_name(*v);
             put!(self, b"\n      <parameter");
@@ -504,6 +535,9 @@ impl Writer<'_> {
             self.units(x.unit);
             self.constant(x.is_const && x.ft == FT::Initial);
             self.close(b"parameter", x.ann, name)?;
+        }
+        if unknown.is_empty() {
+            self.flux_parameters();
         }
         put!(self, b"\n    </listOfParameters>");
         Ok(())
@@ -590,6 +624,11 @@ impl Writer<'_> {
             if x.comp != NONE {
                 put!(self, b" compartment=\"", m.var_name(x.comp), b"\"");
             }
+            for (b, attribute) in r.bounds.iter().zip([" fbc:lowerFluxBound=\"", " fbc:upperFluxBound=\""]) {
+                if *b != NONE {
+                    put!(self, attribute, m.sym_name(*b), b"\"");
+                }
+            }
             let from = self.o.len();
             self.o.push(b'>');
             self.about(x.ann, Some(name), 4)?;
@@ -610,6 +649,11 @@ impl Writer<'_> {
                 self.o.push(b'>');
                 self.math(&r.kl, 5);
                 put!(self, b"\n        </kineticLaw>");
+            }
+            if r.genes != NONE {
+                put!(self, b"\n        <fbc:geneProductAssociation>");
+                self.genes(r.genes, 5);
+                put!(self, b"\n        </fbc:geneProductAssociation>");
             }
             if self.o.len() == from + 1 {
                 self.o.truncate(from);
@@ -691,7 +735,6 @@ impl Writer<'_> {
         if list.is_empty() {
             return Ok(());
         }
-        let yes = |b: bool| if b { "true" } else { "false" };
         put!(self, b"\n    <listOfEvents>");
         for v in list {
             let x = &m.vars[*v as usize];
@@ -729,6 +772,79 @@ impl Writer<'_> {
         }
         put!(self, b"\n    </listOfEvents>");
         Ok(())
+    }
+
+    // ---- the fbc package ----
+
+    fn flux_parameters(&mut self) {
+        let m = self.m;
+        for (s, t, neg) in &m.fbc.params {
+            put!(self, b"\n      <parameter id=\"", m.sym_name(*s), b"\" value=\"", if *neg { "-" } else { "" }, m.b(*t), b"\" constant=\"true\"/>");
+        }
+    }
+
+    fn genes(&mut self, n: u32, d: usize) {
+        let k = &self.m.nodes[n as usize];
+        self.line(d);
+        if k.op == N_NAME {
+            put!(self, b"<fbc:geneProductRef fbc:geneProduct=\"", self.m.sym_name(k.a), b"\"/>");
+            return;
+        }
+        let tag = if k.op == N_AND { "fbc:and>" } else { "fbc:or>" };
+        put!(self, b"<", tag);
+        let mut c = k.a;
+        for _ in 0..k.n {
+            self.genes(c, d + 1);
+            c = self.m.nodes[c as usize].next;
+        }
+        self.line(d);
+        put!(self, b"</", tag);
+    }
+
+    fn objectives(&mut self) {
+        let m = self.m;
+        if m.fbc.objective == NONE {
+            return;
+        }
+        let id = m.var_name(m.fbc.objective);
+        put!(self, b"\n    <fbc:listOfObjectives fbc:activeObjective=\"", id, b"\">\n      <fbc:objective fbc:id=\"", id,
+            b"\" fbc:type=\"", if m.fbc.maximize { "maximize" } else { "minimize" }, b"\">\n        <fbc:listOfFluxObjectives>");
+        for f in &m.fbc.fluxes {
+            put!(self, b"\n          <fbc:fluxObjective fbc:reaction=\"", m.sym_name(f.first), b"\" fbc:coefficient=\"", fmt_g(f.coefficient, 15));
+            if f.second == NONE {
+                put!(self, b"\" fbc:variableType=\"linear\"/>");
+            } else {
+                put!(self, b"\" fbc:variableType=\"quadratic\" fbc:reaction2=\"", m.sym_name(f.second), b"\"/>");
+            }
+        }
+        put!(self, b"\n        </fbc:listOfFluxObjectives>\n      </fbc:objective>\n    </fbc:listOfObjectives>");
+    }
+
+    fn gene_products(&mut self) {
+        let m = self.m;
+        let list = &m.by_type[Ty::Gene as usize];
+        if list.is_empty() {
+            return;
+        }
+        put!(self, b"\n    <fbc:listOfGeneProducts>");
+        for v in list {
+            let x = &m.vars[*v as usize];
+            put!(self, b"\n      <fbc:geneProduct fbc:id=\"", m.var_name(*v), b"\"");
+            if x.disp.len > 0 {
+                put!(self, b" fbc:name=\"");
+                escape(m.b(x.disp), &mut self.o);
+                put!(self, b"\" fbc:label=\"");
+                escape(m.b(x.disp), &mut self.o);
+            } else {
+                put!(self, b" fbc:label=\"", m.var_name(*v));
+            }
+            self.o.push(b'"');
+            if x.val.v1 > x.val.v0 {
+                put!(self, b" fbc:associatedSpecies=\"", m.var_name(m.fvars[x.val.v0 as usize]), b"\"");
+            }
+            put!(self, b"/>");
+        }
+        put!(self, b"\n    </fbc:listOfGeneProducts>");
     }
 
     // ---- MathML ----
@@ -806,6 +922,10 @@ impl Writer<'_> {
             N_FALSE => put!(self, b"<false/>"),
             N_PI => put!(self, b"<pi/>"),
             N_EXPO => put!(self, b"<exponentiale/>"),
+            N_INF if n.neg => {
+                // libSBML keeps this one on a single line.
+                put!(self, b"<apply> <minus/> <infinity/> </apply>");
+            }
             N_INF => put!(self, b"<infinity/>"),
             N_NAN => put!(self, b"<notanumber/>"),
             N_TIME => put!(self, b"<csymbol encoding=\"text\" definitionURL=\"http://www.sbml.org/sbml/symbols/time\"> time </csymbol>"),
