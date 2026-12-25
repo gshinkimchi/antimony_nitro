@@ -69,6 +69,7 @@ pub const N_ABS: u8 = 35;
 pub const N_MAX: u8 = N_ABS + 30;
 pub const N_MIN: u8 = N_ABS + 31;
 pub const N_CEILING: u8 = N_ABS + 13;
+pub const N_LN: u8 = N_ABS + 29;
 pub const N_FLOOR: u8 = N_ABS + 22;
 /// Only while parsing.
 pub const N_MODULO: u8 = 100;

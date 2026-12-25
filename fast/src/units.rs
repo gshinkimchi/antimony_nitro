@@ -51,7 +51,7 @@ impl UnitDef {
         self.el.extend_from_slice(&o.el);
     }
 
-    fn per(&mut self, o: &UnitDef) {
+    pub fn per(&mut self, o: &UnitDef) {
         self.name.extend_from_slice(b"_per_");
         self.name.extend_from_slice(&o.name);
         self.auto = true;

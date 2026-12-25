@@ -7,6 +7,9 @@ use crate::lex::*;
 use crate::model::*;
 use crate::units::{fixed_name, is_builtin, is_kind, MODEL_UNITS};
 
+/// The volume of a species that is in no compartment.
+const NOWHERE: u32 = NONE - 1;
+
 impl Model {
     pub fn finish(&mut self) -> R<()> {
         for x in &self.vars {
@@ -94,9 +97,8 @@ impl Model {
         self.modifiers.sort_by_key(|m| m.rxn);
     }
 
-    /// Finds or makes the unit `u` of each species times that of its volume.
-    fn substance_units(&mut self) -> R<()> {
-        const NOWHERE: u32 = NONE - 1;
+    /// Finds or makes the unit of each species times that of its volume.
+    pub fn species_units(&mut self) -> R<()> {
         let mut known: Vec<(u32, u32, u32)> = Vec::new();
         let mut v = 0;
         while v < self.vars.len() {
@@ -111,9 +113,14 @@ impl Model {
             }
             v += 1;
         }
+        Ok(())
+    }
+
+    fn substance_units(&mut self) -> R<()> {
+        self.species_units()?;
         // The export does it again, now with a unit for every volume.
         let before = self.vars.len();
-        known.clear();
+        let mut known: Vec<(u32, u32, u32)> = Vec::new();
         for v in 0..before {
             let x = self.vars[v];
             if x.ty != Ty::Spec {
@@ -186,7 +193,7 @@ impl Model {
     }
 
     /// Rejects loops, and finds out what is constant on the way.
-    fn order(&mut self) -> R<()> {
+    pub fn order(&mut self) -> R<()> {
         let mut stack: Vec<(u32, u32)> = Vec::new();
         for start in 0..self.vars.len() as u32 {
             if self.vars[start as usize].mark != 0 {

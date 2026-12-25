@@ -227,6 +227,20 @@ TEST(AntimonyFBC, test_charge)
   compareFBCAnt("charge");
   compareFBCSBML("charge");
 }
+//Version 2 of the package has integer charges, which libSBML keeps elsewhere.
+TEST(AntimonyFBC, test_charge_version_2)
+{
+  const char* sbml =
+    "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+    "<sbml xmlns=\"http://www.sbml.org/sbml/level3/version1/core\" xmlns:fbc=\"http://www.sbml.org/sbml/level3/version1/fbc/version2\" level=\"3\" version=\"1\" fbc:required=\"false\">"
+    "<model id=\"m\" fbc:strict=\"false\"><listOfCompartments><compartment id=\"c\" constant=\"true\"/></listOfCompartments>"
+    "<listOfSpecies><species id=\"S1\" compartment=\"c\" hasOnlySubstanceUnits=\"false\" boundaryCondition=\"false\" constant=\"false\" fbc:charge=\"-2\"/></listOfSpecies></model></sbml>";
+  EXPECT_TRUE(loadSBMLString(sbml) != -1);
+  EXPECT_NE(string(getAntimonyString(NULL)).find("S1.charge = -2;"), string::npos);
+  getNumModules(); //And without the fast path.
+  EXPECT_NE(string(getAntimonyString(NULL)).find("S1.charge = -2;"), string::npos);
+  freeAll();
+}
 // A file-based round trip doesn't work well for the two tests below: an empty
 // '.charge' and an empty '.conversionFactor' turns on FBC's namespace, but 
 // the roundtrip drops it again, as it's not actually used.

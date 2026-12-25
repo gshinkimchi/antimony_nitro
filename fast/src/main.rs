@@ -1,5 +1,6 @@
 //! `antimony-fast FILE...` compares what the fast path writes with reference
-//! files; `--print FILE` shows it; `--time FILE...` measures it.
+//! files; `--print FILE` shows it; `--time FILE...` measures it. With
+//! `--from-sbml` before these, the same from SBML to Antimony.
 
 use antimony_fast::Model;
 use std::collections::BTreeMap;
@@ -11,12 +12,22 @@ fn leak(s: &str) -> &'static str {
     Box::leak(s.to_string().into_boxed_str())
 }
 
+type Load = fn(&mut Model, &[u8]) -> Result<(), &'static str>;
+type Write = fn(&Model, Vec<u8>) -> Result<Vec<u8>, &'static str>;
+
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let from_sbml = args.first().is_some_and(|a| a == "--from-sbml");
+    let (load, write): (Load, Write) = if from_sbml {
+        args.remove(0);
+        (Model::load_sbml, |m, o| Ok(m.antimony(b"// Created by libAntimony v3.3.0\n", o)))
+    } else {
+        (Model::load, |m, o| m.sbml(HEADER, o))
+    };
     let mut m = Model::default();
     match args.first().map(|s| &s[..]) {
         Some("--print") => {
-            let r = m.load(&std::fs::read(&args[1]).unwrap()).and_then(|_| m.sbml(HEADER, Vec::new()));
+            let r = load(&mut m, &std::fs::read(&args[1]).unwrap()).and_then(|_| write(&m, Vec::new()));
             match r {
                 Ok(x) => print!("{}", String::from_utf8(x).unwrap()),
                 Err(e) => eprintln!("declined at {e} near byte {}", m.pos),
@@ -26,24 +37,24 @@ fn main() {
             let seconds = std::env::var("LOOP").map_or(0.5, |s| s.parse().unwrap());
             for f in &args[1..] {
                 let text = std::fs::read(f).unwrap();
-                let (mut load, mut write) = (f64::MAX, f64::MAX);
+                let (mut reading, mut writing) = (f64::MAX, f64::MAX);
                 let mut out = Vec::new();
                 let start = Instant::now();
                 let mut n = 0;
                 while n < 5 || start.elapsed().as_secs_f64() < seconds {
                     let t = Instant::now();
-                    if let Err(e) = m.load(&text) {
+                    if let Err(e) = load(&mut m, &text) {
                         println!("{f}: declined at {e}");
                         break;
                     }
-                    load = load.min(t.elapsed().as_secs_f64());
+                    reading = reading.min(t.elapsed().as_secs_f64());
                     out.clear();
                     let t = Instant::now();
-                    out = m.sbml(HEADER, out).unwrap();
-                    write = write.min(t.elapsed().as_secs_f64());
+                    out = write(&m, out).unwrap();
+                    writing = writing.min(t.elapsed().as_secs_f64());
                     n += 1;
                 }
-                println!("{:9.2} us load {:9.2} us write  {} -> {}  {f}", load * 1e6, write * 1e6, text.len(), out.len());
+                println!("{:9.2} us load {:9.2} us write  {} -> {}  {f}", reading * 1e6, writing * 1e6, text.len(), out.len());
             }
         }
         // Lines of `input<TAB>reference`, with `-` for a model that must fail.
@@ -54,7 +65,7 @@ fn main() {
             for l in list.lines() {
                 let (f, reference) = l.split_once('\t').unwrap();
                 total += 1;
-                match m.load(&std::fs::read(f).unwrap()).and_then(|_| m.sbml(HEADER, Vec::new())) {
+                match load(&mut m, &std::fs::read(f).unwrap()).and_then(|_| write(&m, Vec::new())) {
                     Err(e) => {
                         let w = why.entry(e).or_insert((0, String::new()));
                         w.0 += 1;
@@ -87,7 +98,7 @@ fn main() {
                 for l in list.lines() {
                     let f = l.split_once('\t').unwrap().0;
                     let text = std::fs::read(f).unwrap();
-                    if m.load(&text) == Err(leak(at)) {
+                    if load(&mut m, &text) == Err(leak(at)) {
                         let p = m.pos.min(text.len());
                         let from = text[..p.saturating_sub(1)].iter().rposition(|c| *c == b'\n').map_or(0, |i| i + 1);
                         let line = text[from..].split(|c| *c == b'\n').next().unwrap();
@@ -98,6 +109,6 @@ fn main() {
             println!("{same} of {total} identical, {bad} wrong");
             std::process::exit((bad > 0) as i32);
         }
-        _ => eprintln!("usage: antimony-fast --check LIST | --print FILE | --time FILE..."),
+        _ => eprintln!("usage: antimony-fast [--from-sbml] --check LIST | --print FILE | --time FILE..."),
     }
 }

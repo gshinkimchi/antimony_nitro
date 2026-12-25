@@ -4,16 +4,22 @@
 //! anything that they are not sure to treat exactly as libAntimony does, and
 //! the caller then falls back to the C++ implementation.
 
+pub mod antimony;
 pub mod fbc;
 pub mod finish;
 pub mod formula;
 pub mod lex;
+pub mod markdown;
+pub mod mathml;
 pub mod model;
 pub mod notes;
 pub mod num;
 pub mod parse;
+pub mod replay;
+pub mod sbml;
 pub mod units;
 pub mod write;
+pub mod xml;
 
 pub use model::{Model, R};
 
@@ -27,6 +33,39 @@ impl Model {
         self.finish()?;
         self.c_name = [self.b(self.id), b"\0"].concat();
         Ok(())
+    }
+
+    /// Reads SBML, for `antimony`.
+    pub fn load_sbml(&mut self, text: &[u8]) -> R<()> {
+        if text.len() > 1 << 30 || std::str::from_utf8(text).is_err() {
+            bail!();
+        }
+        // XML has only one kind of line end.
+        if text.contains(&b'\r') {
+            let mut t = Vec::with_capacity(text.len());
+            for (i, c) in text.iter().enumerate() {
+                match c {
+                    b'\r' if text.get(i + 1) == Some(&b'\n') => {}
+                    b'\r' => t.push(b'\n'),
+                    c => t.push(*c),
+                }
+            }
+            self.reset(&t);
+        } else {
+            self.reset(text);
+        }
+        self.read_sbml()?;
+        self.check_sbml()?;
+        self.replay()?;
+        self.c_name = [self.b(self.id), b"\0"].concat();
+        Ok(())
+    }
+
+    /// The Antimony of a model that `load_sbml` read.
+    pub fn antimony(&self, header: &[u8], mut buffer: Vec<u8>) -> Vec<u8> {
+        buffer.clear();
+        buffer.extend_from_slice(header);
+        antimony::write(self, buffer)
     }
 
     pub fn sbml(&self, header: &[u8], buffer: Vec<u8>) -> R<Vec<u8>> {
@@ -87,8 +126,9 @@ mod ffi {
     /// # Safety
     /// As in C: valid pointers, and `n` readable bytes at `text`.
     #[no_mangle]
-    pub unsafe extern "C" fn antimony_fast_load(model: *mut Model, text: *const u8, n: usize) -> bool {
-        (*model).load(from_raw_parts(text, n)).is_ok()
+    pub unsafe extern "C" fn antimony_fast_load(model: *mut Model, text: *const u8, n: usize, sbml: bool) -> bool {
+        let text = from_raw_parts(text, n);
+        if sbml { (*model).load_sbml(text) } else { (*model).load(text) }.is_ok()
     }
 
     /// # Safety
@@ -124,5 +164,18 @@ mod ffi {
             }
             Err(_) => std::ptr::null_mut(),
         }
+    }
+
+    /// The Antimony of a model that was loaded from SBML, which the caller
+    /// must `free`.
+    ///
+    /// # Safety
+    /// As in C.
+    #[no_mangle]
+    pub unsafe extern "C" fn antimony_fast_antimony(model: *const Model, header: *const u8, n: usize) -> *mut u8 {
+        let m = &*model;
+        let mut out = m.antimony(from_raw_parts(header, n), Vec::with_capacity(m.n + 4096));
+        out.push(0);
+        std::mem::ManuallyDrop::new(out).as_mut_ptr()
     }
 }

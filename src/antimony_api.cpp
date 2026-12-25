@@ -489,6 +489,8 @@ long CheckAndAddSBMLDoc(SBMLDocument* document)
 
 LIB_EXTERN long loadSBMLFile(const char* filename)
 {
+  long fast = g_fastpath.LoadSBMLFile(filename);
+  if (fast != 0) return fast;
   g_registry.ClearModules();
   SBMLDocument* document = readSBML(filename);
   long retval = CheckAndAddSBMLDoc(document);
@@ -507,7 +509,8 @@ LIB_EXTERN long loadSBMLString(const char* model)
   return loadSBMLStringWithLocation(model, NULL);
 }
 
-LIB_EXTERN long loadSBMLStringWithLocation(const char* model, const char* location)
+//Goes straight to libSBML.  If 'handle' is given, the result is stored there.
+long ParseSBMLString(const char* model, const char* location, long handle)
 {
   g_registry.ClearModules();
   SBMLDocument* document = readSBMLFromString(model);
@@ -527,8 +530,20 @@ LIB_EXTERN long loadSBMLStringWithLocation(const char* model, const char* locati
       g_registry.SetError("Unable to read SBML string due to errors encountered when parsing the file.  Error(s) from libSBML:\n\n" +  errorstream.str());
     }
   }
+  else if (handle != 0) {
+    g_registry.MoveSavedModulesTo(handle);
+    retval = handle;
+  }
   delete document;
   return retval;
+}
+
+LIB_EXTERN long loadSBMLStringWithLocation(const char* model, const char* location)
+{
+  //The location matters only to models that refer to other files, which the fast path leaves alone.
+  long retval = g_fastpath.LoadSBMLString(model);
+  if (retval != 0) return retval;
+  return ParseSBMLString(model, location, 0);
 }
 
 #ifndef NCELLML
@@ -2180,75 +2195,64 @@ LIB_EXTERN bool getSymbolHasValue(const char* moduleName, const char* symbolName
   return !var->GetFormula()->IsEmpty();
 }
 
-LIB_EXTERN int writeAntimonyFile(const char* filename, const char* moduleName)
+//Returns false if there is no such module.
+static bool GetAntimonyText(const char* moduleName, string& text)
 {
+  char* fast = g_fastpath.GetAntimony(moduleName);
+  if (fast != NULL) {
+    text = fast;
+    free(fast);
+    return true;
+  }
+  if (moduleName != NULL && !checkModule(moduleName)) return false;
   string oldlocale = setlocale(LC_ALL, NULL);
   setlocale(LC_ALL, "C");
-  string antimony;
-  if (moduleName != NULL) {
-    if (!checkModule(moduleName)) return 0;
-    antimony = g_registry.GetAntimony(moduleName);
+  string antimony = moduleName != NULL ? g_registry.GetAntimony(moduleName) : g_registry.GetAntimony();
+  setlocale(LC_ALL, oldlocale.c_str());
+  while (antimony.size()>1 && antimony[0] == '\n') {
+    antimony.erase(0, 1);
   }
-  else {
-    antimony = g_registry.GetAntimony();
+  text = "// Created by libAntimony " LIBANTIMONY_VERSION_STRING "\n";
+  vector<string> warnings = g_registry.GetWarnings();
+  for (size_t warn=0; warn<warnings.size(); warn++) {
+    if (warn == 0) {
+      text += "\n// Warnings from automatic translation:\n";
+    }
+    text += "//    " + warnings[warn] + "\n";
   }
+  if (warnings.size() > 0) {
+    text += "\n";
+  }
+  text += antimony;
+  return true;
+}
+
+LIB_EXTERN int writeAntimonyFile(const char* filename, const char* moduleName)
+{
+  string text;
+  if (!GetAntimonyText(moduleName, text)) return 0;
   ofstream afile(filename);
   if (!afile.good()) {
     string error = "Unable to open file ";
     error += filename;
     error += " for writing.";
     g_registry.SetError(error);
-    setlocale(LC_ALL, oldlocale.c_str());
     return 0;
   }
-  while (antimony.size()>1 && antimony[0] == '\n') {
-    antimony.erase(0, 1);
-  }
-  string top = "// Created by libAntimony " LIBANTIMONY_VERSION_STRING "\n";
-  vector<string> warnings = g_registry.GetWarnings();
-  for (size_t warn=0; warn<warnings.size(); warn++) {
-    if (warn == 0) {
-      top += "\n// Warnings from automatic translation:\n";
-    }
-    top += "//    " + warnings[warn] + "\n";
-  }
-  if (warnings.size() > 0) {
-    top += "\n";
-  }
-  afile << top << antimony;
-  afile.close();
-  setlocale(LC_ALL, oldlocale.c_str());
+  afile << text;
   return 1;
 }
 
 LIB_EXTERN char* getAntimonyString(const char* moduleName)
 {
-  string oldlocale = setlocale(LC_ALL, NULL);
-  setlocale(LC_ALL, "C");
-  string antimony;
-  if (moduleName != NULL) {
-    if (!checkModule(moduleName)) return 0;
-    antimony = g_registry.GetAntimony(moduleName);
+  char* fast = g_fastpath.GetAntimony(moduleName);
+  if (fast != NULL) {
+    RegistryAsIs().m_charstars.push_back(fast);
+    return fast;
   }
-  else {
-    antimony = g_registry.GetAntimony();
-  }
-  setlocale(LC_ALL, oldlocale.c_str());
-  while (antimony.size()>1 && antimony[0] == '\n') {
-    antimony.erase(0, 1);
-  }
-  string top = "// Created by libAntimony " LIBANTIMONY_VERSION_STRING "\n";
-  vector<string> warnings = g_registry.GetWarnings();
-  for (size_t warn=0; warn<warnings.size(); warn++) {
-    if (warn == 0) {
-      top += "\n// Warnings from automatic translation:\n";
-    }
-    top += "//    " + warnings[warn] + "\n";
-  }
-  if (warnings.size() > 0) {
-    top += "\n";
-  }
-  return getCharStar(string(top + antimony).c_str());
+  string text;
+  if (!GetAntimonyText(moduleName, text)) return NULL;
+  return getCharStar(text.c_str());
 }
 
 /*
@@ -2285,6 +2289,19 @@ LIB_EXTERN char* getAntimonyString(const char* moduleName)
 */
 int writeSBMLFileInternal(const char* filename, const char* moduleName, bool comp)
 {
+  //libSBML compresses the file if its name says so.
+  string end = filename;
+  end = end.substr(end.rfind('.') == string::npos ? end.size() : end.rfind('.'));
+  bool plain = end != ".gz" && end != ".bz2" && end != ".zip";
+  char* fast = comp || !plain ? NULL : g_fastpath.GetSBML(moduleName);
+  if (fast != NULL) {
+    ofstream file(filename);
+    file << fast;
+    free(fast);
+    file.close();
+    if (file.good()) return 1;
+    //The code below reports the problem.
+  }
   const SBMLDocument* sbmldoc;
   if (moduleName != NULL) {
     if (!checkModule(moduleName)) return 0;
