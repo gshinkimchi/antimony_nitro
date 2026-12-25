@@ -6,20 +6,25 @@ use crate::model::*;
 
 /// Escapes text as libSBML does: an `&` that already starts an entity stays.
 pub fn escape(b: &[u8], out: &mut Vec<u8>) {
-    let mut from = 0;
-    for (i, c) in b.iter().enumerate() {
-        let e: &[u8] = match c {
-            b'&' if starts_entity(&b[i..]) => continue,
-            b'&' => b"&amp;",
-            b'\'' => b"&apos;",
-            b'<' => b"&lt;",
-            b'>' => b"&gt;",
-            b'"' => b"&quot;",
-            _ => continue,
+    let (mut from, mut i) = (0, 0);
+    loop {
+        i = find(b, i, |c| (c == b'&') | (c == b'\'') | (c == b'<') | (c == b'>') | (c == b'"'));
+        let e: &[u8] = match b.get(i) {
+            Some(b'&') if starts_entity(&b[i..]) => {
+                i += 1;
+                continue;
+            }
+            Some(b'&') => b"&amp;",
+            Some(b'\'') => b"&apos;",
+            Some(b'<') => b"&lt;",
+            Some(b'>') => b"&gt;",
+            Some(_) => b"&quot;",
+            None => break,
         };
         out.extend_from_slice(&b[from..i]);
         out.extend_from_slice(e);
-        from = i + 1;
+        i += 1;
+        from = i;
     }
     out.extend_from_slice(&b[from..]);
 }
@@ -40,16 +45,22 @@ fn starts_entity(b: &[u8]) -> bool {
 
 fn replace(b: &[u8], what: &[u8], with: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(b.len() + 16);
-    let mut i = 0;
-    while i < b.len() {
+    let (mut from, mut i) = (0, 0);
+    loop {
+        i = find(b, i, |c| c == what[0]);
+        if i == b.len() {
+            break;
+        }
         if b[i..].starts_with(what) {
+            out.extend_from_slice(&b[from..i]);
             out.extend_from_slice(with);
             i += what.len();
+            from = i;
         } else {
-            out.push(b[i]);
             i += 1;
         }
     }
+    out.extend_from_slice(&b[from..]);
     out
 }
 
@@ -294,8 +305,12 @@ impl Xml<'_> {
                 let t = &h[i..e];
                 // The XML reader drops text that is only white space.
                 if t.iter().any(|c| !matches!(c, b' ' | b'\t' | b'\n' | b'\r')) {
-                    let t = replace(&replace(t, b"&lt;", b"<"), b"&gt;", b">");
-                    self.text(&replace(&t, b"&amp;", b"&"));
+                    if t.contains(&b'&') {
+                        let t = replace(&replace(t, b"&lt;", b"<"), b"&gt;", b">");
+                        self.text(&replace(&t, b"&amp;", b"&"));
+                    } else {
+                        self.text(t);
+                    }
                 }
                 i = e;
                 continue;
@@ -372,18 +387,19 @@ pub fn write(pieces: &[&[u8]], depth: usize, out: &mut Vec<u8>) -> R<()> {
     if joined.iter().any(|c| *c < b' ' && *c != b'\n' && *c != b'\t') {
         bail!();
     }
-    if joined.windows(3).any(|w| w == [0xef, 0xbf, 0xbe] || w == [0xef, 0xbf, 0xbf]) {
+    if joined.contains(&0xef) && joined.windows(3).any(|w| w == [0xef, 0xbf, 0xbe] || w == [0xef, 0xbf, 0xbf]) {
         bail!();
     }
     let t = tidy(&joined);
-    if t.windows(2).any(|w| w == b"&#") {
+    if t.contains(&b'&') && t.windows(2).any(|w| w == b"&#") {
         bail!();
     }
     if t.is_empty() || t[0] == b'<' || t.windows(3).any(|w| w == b"\"\"\"") {
         bail!();
     }
-    let t = replace(&replace(&t, b"&", b"&amp;"), b"&amp;amp;", b"&amp;");
-    let t = replace(&replace(&t, b"<", b"&lt;"), b">", b"&gt;");
+    let t = if t.contains(&b'&') { replace(&replace(&t, b"&", b"&amp;"), b"&amp;amp;", b"&amp;") } else { t };
+    let t = if t.contains(&b'<') { replace(&t, b"<", b"&lt;") } else { t };
+    let t = if t.contains(&b'>') { replace(&t, b">", b"&gt;") } else { t };
 
     let mut x = Xml { out, indent: depth, in_start: false, in_text: false, skip: false, open: Vec::new() };
     x.start(b"notes");

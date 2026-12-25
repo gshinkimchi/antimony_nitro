@@ -5,6 +5,7 @@
 use crate::bail;
 use crate::lex::*;
 use crate::model::*;
+use crate::split;
 use crate::units::{fixed_name, is_builtin, is_kind, MODEL_UNITS};
 
 /// The volume of a species that is in no compartment.
@@ -436,15 +437,32 @@ impl Model {
         }
         let mut notes = std::mem::take(&mut self.notes);
         notes.sort_by_key(|n| n.0);
-        let mut html = std::mem::take(&mut self.html);
-        for group in notes.chunk_by(|a, b| a.0 == b.0) {
-            let pieces: Vec<&[u8]> = group.iter().map(|n| self.b(n.1)).collect();
-            let depth = if group[0].0 == self.ann { 2 } else { 4 };
-            let from = html.len();
-            crate::notes::write(&pieces, depth, &mut html)?;
-            self.anns[group[0].0 as usize].html = Str { off: from as u32, len: (html.len() - from) as u32 };
+        let groups: Vec<_> = notes.chunk_by(|a, b| a.0 == b.0).collect();
+        let write = |groups: &[&[(u32, Str)]]| {
+            let (mut html, mut ends) = (Vec::new(), Vec::with_capacity(groups.len()));
+            for group in groups {
+                let pieces: Vec<&[u8]> = group.iter().map(|n| self.b(n.1)).collect();
+                let depth = if group[0].0 == self.ann { 2 } else { 4 };
+                crate::notes::write(&pieces, depth, &mut html)?;
+                ends.push(html.len());
+            }
+            Ok((html, ends))
+        };
+        let written = match split::sections(self.n, [groups.len()].into_iter()) {
+            None => vec![write(&groups)],
+            Some(parts) => split::each(parts.len(), |i| write(&groups[parts[i].1.clone()])),
+        };
+        let mut groups = groups.iter();
+        for part in written {
+            let (html, ends) = part?;
+            let mut from = 0;
+            for to in ends {
+                let ann = groups.next().unwrap()[0].0 as usize;
+                self.anns[ann].html = Str { off: (self.html.len() + from) as u32, len: (to - from) as u32 };
+                from = to;
+            }
+            self.html.extend_from_slice(&html);
         }
-        self.html = html;
         self.notes = notes;
         Ok(())
     }

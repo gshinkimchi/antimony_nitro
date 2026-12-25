@@ -328,9 +328,13 @@ impl Model {
                 b'`' if self.at(p + 1) == b'`' && self.at(p + 2) == b'`' => {
                     let from = p + 3;
                     p = from;
-                    while !(self.at(p) == b'`' && self.at(p + 1) == b'`' && self.at(p + 2) == b'`') {
+                    loop {
+                        p = find(&self.src, p, |c| c == b'`');
                         if p >= self.n {
                             bail!();
+                        }
+                        if self.at(p + 1) == b'`' && self.at(p + 2) == b'`' {
+                            break;
                         }
                         p += 1;
                     }
@@ -400,7 +404,7 @@ impl Model {
                 }
                 b'\n' | b'\r' => bail!(),
                 0 => bail!(),
-                _ => p += 1,
+                _ => p = find(&self.src, p, |c| (c == b'"') | (c == b'\\') | (c < 32)).max(p + 1),
             }
             if p >= self.n {
                 bail!();

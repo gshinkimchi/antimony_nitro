@@ -534,6 +534,22 @@ impl Model {
     }
 }
 
+/// Where the first byte from `i` on is for which `f` holds, or the length. `f`
+/// has no branches, so that many are looked at at once.
+#[inline(always)]
+pub fn find(b: &[u8], mut i: usize, f: impl Fn(u8) -> bool) -> usize {
+    while let Some(c) = b.get(i..i + 16) {
+        if c.iter().fold(false, |o, c| o | f(*c)) {
+            break;
+        }
+        i += 16;
+    }
+    while i < b.len() && !f(b[i]) {
+        i += 1;
+    }
+    i
+}
+
 /// `a == b` without a call, for the short texts that are compared all the time.
 #[inline(always)]
 pub fn same(a: &[u8], b: &[u8]) -> bool {
