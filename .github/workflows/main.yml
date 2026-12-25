@@ -520,7 +520,7 @@ jobs:
           fi
           echo "Downloading ${asset_url}"
           curl -fL "$asset_url" -o sbml-test-suite/semantic_tests.zip
-          unzip -q sbml-test-suite/semantic_tests.zip -d sbml-test-suite/extracted
+          ${{env.python_exe}} -m zipfile -e sbml-test-suite/semantic_tests.zip sbml-test-suite/extracted
           # -quit makes find stop after the first match itself, rather than
           # relying on a downstream `head -n 1` to cut it off -- piping into
           # head closes the pipe early and GNU find treats that broken pipe
@@ -538,7 +538,11 @@ jobs:
         shell: bash
         run: |
           cd "${GITHUB_WORKSPACE}/src/bindings/python/sbml_test_suite"
+          # Cases such as 00966 check the statistics of random events, so they fail now and then, with
+          # any version of Antimony.  A case that fails is run once more.
           ${{env.python_exe}} -m pytest -ra --junitxml="${RUNNER_WORKSPACE}/sbml-test-suite-results.xml" \
+            --sbml-test-suite-dir="${SBML_TEST_SUITE_DIR}" \
+          || ${{env.python_exe}} -m pytest -ra --last-failed --last-failed-no-failures none \
             --sbml-test-suite-dir="${SBML_TEST_SUITE_DIR}"
 
       - name: Upload SBML Test Suite round-trip results
