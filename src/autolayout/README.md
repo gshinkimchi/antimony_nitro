@@ -4,7 +4,8 @@ These three files are copies of the ones in
 [SBMLNetwork](https://github.com/sys-bio/SBMLNetwork) (revision `e4818e63`, MIT
 license, copyright 2024 Sauro Lab, UW Bioengineering; see `LICENSE`), changed to
 run faster. They define the same functions, so the linker uses them in place of
-the ones in the SBMLNetwork library. Nothing that calls them had to change.
+the ones in the SBMLNetwork library. The call of `useThisAutolayout` in
+`module-sbml.cpp` makes sure of that when Antimony is a static library.
 
 What is different from the original:
 

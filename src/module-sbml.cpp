@@ -10,6 +10,7 @@
 #include <sbmlnetwork/libsbmlnetwork_render.h>
 #include "sbmlnetwork/features/colors/libsbmlnetwork_colors.h"
 #include "sbmlnetwork/features/styles/libsbmlnetwork_styles.h"
+#include "autolayout/libsbmlnetwork_fruchterman_reingold_algorithm.h"
 #include "sbml/packages/layout/extension/LayoutModelPlugin.h"
 #include "sbml/packages/fbc/extension/FbcModelPlugin.h"
 
@@ -3156,6 +3157,7 @@ void Module::CreateSBMLModel(bool comp, bool layout)
 
       m_sbmlNeedsLayout = !layout;
       if (layout) {
+        LIBSBMLNETWORK_CPP_NAMESPACE::useThisAutolayout();
         LIBSBMLNETWORK_CPP_NAMESPACE::autolayout(&m_sbml, m_autolayout.maxNumConnectedEdges);
         if (m_layout.style == "escher") {
           LIBSBMLNETWORK_CPP_NAMESPACE::setEscherStyleCustomFeatures(&m_sbml, 0);

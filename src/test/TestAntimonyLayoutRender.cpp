@@ -13,6 +13,7 @@
 #include "sbmlnetwork/libsbmlnetwork_sbmldocument_layout.h"
 #include "sbmlnetwork/libsbmlnetwork_sbmldocument_render.h"
 
+#include <cstdlib>
 #include <string>
 #include "gtest/gtest.h"
 
@@ -950,8 +951,13 @@ TEST(AntimonyLayoutRender, test_autolayout_is_reproducible)
     ASSERT_NE(loadAntimonyString(model), -1) << getLastError();
     string first = getSBMLString(NULL);
     clearPreviousLoads();
+    //The original layout code calls srand(time(0)), which would change the next number.
+    srand(191);
+    int expected = rand();
+    srand(191);
     ASSERT_NE(loadAntimonyString(model), -1) << getLastError();
     EXPECT_EQ(first, string(getSBMLString(NULL)));
+    EXPECT_EQ(expected, rand());
     clearPreviousLoads();
     freeAll();
 }

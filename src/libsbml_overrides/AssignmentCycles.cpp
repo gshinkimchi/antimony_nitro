@@ -642,3 +642,6 @@ AssignmentCycles::logImplicitReference (const SBase* object,
 LIBSBML_CPP_NAMESPACE_END
 /** @endcond */
 
+// Called in sbmlx.cpp, so that the linker uses this file and not the one in a static libSBML.
+void useThisAssignmentCycles() {}
+

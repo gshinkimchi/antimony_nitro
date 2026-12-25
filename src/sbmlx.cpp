@@ -690,6 +690,9 @@ public:
   }
 };
 
+//Does nothing, but makes the linker use the file in libsbml_overrides, also with static libraries.
+void useThisAssignmentCycles();
+
 void checkConsistencyExceptUnits(SBMLDocument* doc)
 {
   // One of libSBML's rules is that the 'graphicalObject' of a text glyph must exist.  To check it, it
@@ -718,6 +721,7 @@ void checkConsistencyExceptUnits(SBMLDocument* doc)
   }
 
   doc->setConsistencyChecks(LIBSBML_CAT_UNITS_CONSISTENCY, false);
+  useThisAssignmentCycles();
   doc->checkConsistency();
 
   for (size_t h = 0; h < hidden.size(); h++) {

@@ -12,6 +12,8 @@
 
 namespace LIBSBMLNETWORK_CPP_NAMESPACE {
 
+void useThisAutolayout() {}
+
 void autolayout_locateGlyphs(Model *model, Layout *layout, const int& iterations) {
     double stiffness = autolayout_getStiffness(layout);
     double gravity = autolayout_getGravity(layout);
