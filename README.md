@@ -30,7 +30,7 @@ The output is the same as the original's, byte for byte, except for the fixes be
 - Wrong results, found while testing:
   - Charges of species were read as 0 from SBML files with version 1 or 2 of the `fbc` package.
   - Fractional exponents of units, such as 1.5, were cut to a whole number.
-  - `revertTo` damaged models that use conversion factors. In files with several models, the earlier ones lost `model.conversionFactor` and layout colors.
+  - `revertTo` refused models that define functions, damaged models that use conversion factors, and gave libSBML's warnings twice. In files with several models, the earlier ones lost `model.conversionFactor` and layout colors.
   - Layouts of submodels were lost.
   - Settings for the parts of a drawn reaction in a submodel were written with names that Antimony could not read back.
   - The SBML was out of date after `addDefaultInitialValues` or `setBareNumbersAreDimensionless`.

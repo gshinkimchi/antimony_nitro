@@ -13,7 +13,7 @@ FastPath g_fastpath;
 
 Registry& RegistryWithModules()
 {
-  g_fastpath.m_registryIsClear = false;
+  g_registry.m_isClear = false;
   g_fastpath.BuildModules();
   return g_registry;
 }
@@ -35,8 +35,7 @@ extern "C" {
 }
 
 FastPath::FastPath()
-  : m_registryIsClear(false)
-  , m_model(antimony_fast_new())
+  : m_model(antimony_fast_new())
   , m_current(0)
   , m_sbml(false)
   , m_gavePlainSBML(false)
@@ -154,19 +153,18 @@ void FastPath::BuildModules()
   }
 }
 
-bool FastPath::RevertTo(long handle)
+void FastPath::RevertTo(long handle)
 {
   if (handle == m_current && handle != 0) {
     BuildModules();
-    return true;
+    return;
   }
   map<long, Source>::iterator found = m_sources.find(handle);
-  if (found == m_sources.end()) return false;
+  if (found == m_sources.end()) return;
   Retire();
   Source source = found->second;
   m_sources.erase(found);
   Build(handle, source);
-  return true;
 }
 
 void FastPath::Clear()
@@ -194,7 +192,7 @@ void FastPath::Build(long handle, const Source& source)
 
 #else //Without Rust, the C++ code does everything.
 
-FastPath::FastPath() : m_registryIsClear(false), m_model(NULL), m_current(0), m_sbml(false), m_gavePlainSBML(false) {}
+FastPath::FastPath() : m_model(NULL), m_current(0), m_sbml(false), m_gavePlainSBML(false) {}
 FastPath::~FastPath() {}
 long FastPath::LoadString(const char*) { return 0; }
 long FastPath::LoadFile(const char*) { return 0; }
@@ -204,7 +202,7 @@ const char* FastPath::GetMainModuleName() { return NULL; }
 char* FastPath::GetSBML(const char*, Place) { return NULL; }
 char* FastPath::GetAntimony(const char*, Place) { return NULL; }
 void FastPath::BuildModules() {}
-bool FastPath::RevertTo(long) { return false; }
+void FastPath::RevertTo(long) {}
 void FastPath::Clear() {}
 
 #endif

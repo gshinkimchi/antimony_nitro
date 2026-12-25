@@ -4,7 +4,6 @@
 use crate::bail;
 use crate::model::*;
 use std::borrow::Cow;
-use std::sync::OnceLock;
 
 /// Escapes text as libSBML does: an `&` that already starts an entity stays.
 pub fn escape(b: &[u8], out: &mut Vec<u8>) {
@@ -428,14 +427,18 @@ fn plain(t: &[u8]) -> bool {
 }
 
 /// What comes before and after the text of a plain paragraph.
-fn frame(depth: usize) -> &'static (Vec<u8>, Vec<u8>) {
-    static FRAMES: [OnceLock<(Vec<u8>, Vec<u8>)>; 2] = [const { OnceLock::new() }; 2];
-    FRAMES[(depth == 2) as usize].get_or_init(|| {
-        let mut out = Vec::new();
-        convert(&[b"TEXT"], depth, &mut out).unwrap();
-        let at = out.windows(4).position(|w| w == b"TEXT").unwrap();
-        (out[..at].to_vec(), out[at + 4..].to_vec())
-    })
+fn frame(depth: usize) -> (&'static [u8], &'static [u8]) {
+    if depth == 2 {
+        (
+            b"\n    <notes>\n      <body xmlns=\"http://www.w3.org/1999/xhtml\">\n        <p>",
+            b" </p>\n      </body>\n    </notes>",
+        )
+    } else {
+        (
+            b"\n        <notes>\n          <body xmlns=\"http://www.w3.org/1999/xhtml\">\n            <p>",
+            b" </p>\n          </body>\n        </notes>",
+        )
+    }
 }
 
 /// Adds the `<notes>` element for the pieces of text to `out`. The `depth` of

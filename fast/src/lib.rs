@@ -72,7 +72,7 @@ impl Model {
 mod ffi {
     use crate::split::Pieces;
     use crate::{Model, R};
-    use std::alloc::{GlobalAlloc, Layout};
+    use std::alloc::{GlobalAlloc, Layout, System};
     use std::ffi::c_void;
     use std::mem::ManuallyDrop;
     use std::ptr::null_mut;
@@ -87,26 +87,26 @@ mod ffi {
     /// The allocator of C, so that C can free what `antimony_fast_sbml` gives.
     struct Malloc;
 
-    // The test harness needs larger alignments.
-    #[cfg_attr(not(test), global_allocator)]
+    #[global_allocator]
     static MALLOC: Malloc = Malloc;
 
-    // SAFETY: nothing in this crate needs more than the 16 bytes of alignment
-    // (8 on 32-bit systems) that `malloc` promises; null is given otherwise.
+    /// Whether `malloc` promises this alignment. Nothing that C gets needs more.
+    fn small(l: &Layout) -> bool {
+        l.align() <= 2 * size_of::<usize>()
+    }
+
+    // SAFETY: the layout decides who allocates, and it is the same in all calls for `p`.
     unsafe impl GlobalAlloc for Malloc {
         unsafe fn alloc(&self, l: Layout) -> *mut u8 {
-            if l.align() > 2 * size_of::<usize>() {
-                return std::ptr::null_mut();
-            }
-            malloc(l.size()).cast()
+            if small(&l) { malloc(l.size()).cast() } else { System.alloc(l) }
         }
 
-        unsafe fn dealloc(&self, p: *mut u8, _: Layout) {
-            free(p.cast())
+        unsafe fn dealloc(&self, p: *mut u8, l: Layout) {
+            if small(&l) { free(p.cast()) } else { System.dealloc(p, l) }
         }
 
-        unsafe fn realloc(&self, p: *mut u8, _: Layout, n: usize) -> *mut u8 {
-            realloc(p.cast(), n).cast()
+        unsafe fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8 {
+            if small(&l) { realloc(p.cast(), n).cast() } else { System.realloc(p, l, n) }
         }
     }
 

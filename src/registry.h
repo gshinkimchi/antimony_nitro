@@ -61,6 +61,7 @@ private:
   std::vector<std::string> m_warnings;
   std::vector<std::vector<Module> > m_oldmodules;
   std::vector<std::vector<UserFunction> > m_olduserfunctions;
+  std::vector<bool> m_oldparsednothing;
   std::vector<std::map<std::string, size_t> > m_oldmodulemaps;
 
   std::map<std::pair<std::string, std::string>, std::string> m_sbindex;
@@ -83,6 +84,10 @@ public:
   std::istream* input;
 
   void ClearModules();
+  //Whether nothing but the fast path used the registry since ClearAll.
+  bool m_isClear;
+  //Whether an empty formula was parsed since ClearModules, which also empties the error.
+  bool m_parsedNothing;
   void FreeVariables();
   void FreeFormulas();
   void ClearModuleSets(); //All that is left to clear after models that never had Modules

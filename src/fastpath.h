@@ -40,12 +40,9 @@ public:
   char* GetAntimony(const char* moduleName, Place place = NULL);
 
   void BuildModules();
-  //Returns true if this file handle belonged to a model without Modules (which it now has).
-  bool RevertTo(long handle);
+  //To be called first:  makes the Modules of this file handle if it has none yet.
+  void RevertTo(long handle);
   void Clear();
-
-  //Whether nothing but this class used the registry since it was last cleared.
-  bool m_registryIsClear;
 
 private:
   struct antimony_fast_model* m_model;
