@@ -892,6 +892,7 @@ Variable* Variable::GetUnitVariable() const
 
 bool Variable::SetUnitVariable(string name)
 {
+  if (m_module.empty()) return false; //A layout setting for the whole model has no units.
   FixUnitName(name);
   Variable* var = g_registry.GetModule(m_module)->AddOrFindVariable(&name);
   return SetUnitVariable(var);
@@ -2519,6 +2520,7 @@ bool Variable::Synchronize(Variable* clone, const Variable* conversionFactor)
       m_uncertWrappers[uw] = NULL;
     }
   }
+  m_uncertWrappers.erase(remove(m_uncertWrappers.begin(), m_uncertWrappers.end(), (UncertWrapper*)NULL), m_uncertWrappers.end());
 
   //Synchronize the layout parameters
   for (size_t lw = 0; lw < m_layoutWrappers.size(); lw++) {
@@ -2537,6 +2539,7 @@ bool Variable::Synchronize(Variable* clone, const Variable* conversionFactor)
           m_layoutWrappers[lw] = NULL;
       }
   }
+  m_layoutWrappers.erase(remove(m_layoutWrappers.begin(), m_layoutWrappers.end(), (LayoutWrapper*)NULL), m_layoutWrappers.end());
 
   //We always synchronize the data above first, but where we store it can change based on which version is the top-level.
   if (clone->m_name.size() > 1 && m_name.size() == 1) {

@@ -59,6 +59,8 @@ Module::Module(string name)
     m_sbmlnamespaces(m_sbmllevel, m_sbmlversion),
     m_sbml(&m_sbmlnamespaces),
     m_sbmlNeedsLayout(false),
+    m_messagesPending(0),
+    m_messagesDimensionless(false),
     m_libsbml_info(""),
     m_libsbml_warnings(""),
     m_hasFBC(false),
@@ -118,6 +120,8 @@ Module::Module(const Module& src, string newtopname, string modulename)
     m_sbmlnamespaces(src.m_sbmlnamespaces),
     m_sbml(&m_sbmlnamespaces), //New because we're renaming everything.
     m_sbmlNeedsLayout(false),
+    m_messagesPending(0),
+    m_messagesDimensionless(false),
     m_libsbml_info(), //don't need this info for submodules--might be wrong anyway.
     m_libsbml_warnings(),
     m_hasFBC(src.m_hasFBC),
@@ -164,6 +168,8 @@ Module::Module(const Module& src)
     m_sbmlnamespaces(src.m_sbmlnamespaces),
     m_sbml(src.m_sbml),
     m_sbmlNeedsLayout(src.m_sbmlNeedsLayout),
+    m_messagesPending(src.m_messagesPending),
+    m_messagesDimensionless(src.m_messagesDimensionless),
     m_libsbml_info(src.m_libsbml_info),
     m_libsbml_warnings(src.m_libsbml_warnings),
     m_hasFBC(src.m_hasFBC),
@@ -209,6 +215,8 @@ Module& Module::operator=(const Module& src)
   m_sbml.setModel(NULL); //The assignment doesn't.
   m_sbml = src.m_sbml;
   m_sbmlNeedsLayout = src.m_sbmlNeedsLayout;
+  m_messagesPending = src.m_messagesPending;
+  m_messagesDimensionless = src.m_messagesDimensionless;
   m_libsbml_info = src.m_libsbml_info;
   m_libsbml_warnings = src.m_libsbml_warnings;
   m_hasFBC = src.m_hasFBC;
@@ -1651,13 +1659,22 @@ bool Module::Finalize()
     // The automatic layout is left out too, except for aliases: placing those changes their ids, and
     // adding them more than once repeats warnings.
     bool aliases = m_autolayout.use && HasLayoutForAliases();
-    SBMLDocument* testdoc = CreateCheckedRoundTrip(hierarchical || aliases, aliases);
+    // The first document has character references in notes ("&#945;") as they are, and the next one has
+    // the characters instead.  So that must be the hierarchical one.
+    bool references = g_registry.GetNotesHaveReferences();
+    bool strict = m_fbcIsStrict;
+    SBMLDocument* testdoc = CreateCheckedRoundTrip(hierarchical || aliases || references, aliases);
     if (testdoc->getNumErrors(LIBSBML_SEV_ERROR)) {
       fixFBCStrictIfNeeded(testdoc);
     }
     if (!aliases && (!hierarchical || m_sbmlNeedsLayout) && testdoc->getNumErrors(LIBSBML_SEV_ERROR) + testdoc->getNumErrors(LIBSBML_SEV_FATAL) > 0) {
       delete testdoc;
+      m_fbcIsStrict = strict;
       testdoc = CreateCheckedRoundTrip(true, true);
+    }
+    else if (!hierarchical && !aliases && !references) {
+      m_messagesPending = g_registry.GetUserFunctions().size() + 1;
+      m_messagesDimensionless = g_registry.GetBareNumbersAreDimensionless();
     }
     if (testdoc->getNumErrors(LIBSBML_SEV_ERROR)) {
       fixFBCStrictIfNeeded(testdoc);
@@ -1711,6 +1728,7 @@ void Module::DiscardSBML()
   SBMLDocument empty(&m_sbmlnamespaces);
   m_sbml = empty;
   m_sbmlNeedsLayout = false;
+  m_variablesOfTypeCache.clear();
 }
 
 // Write our SBML, read it back, and validate it.  Reading it back is what finds
@@ -1724,6 +1742,40 @@ SBMLDocument* Module::CreateCheckedRoundTrip(bool comp, bool layout)
   SBMLDocument* doc = reader.readSBMLFromString(stream.str());
   checkConsistencyExceptUnits(doc);
   return doc;
+}
+
+// A model without problems was checked in its plain form only, but libSBML has other messages (and most of
+// them twice) for the hierarchical form.  Checking that takes long and few people ask, so it is done here.
+void Module::CompleteSBMLMessages()
+{
+  if (m_messagesPending == 0) return;
+  SBMLDocument sbml(m_sbml);
+  bool needsLayout = m_sbmlNeedsLayout;
+  string error = g_registry.GetError();
+  vector<string> warnings = g_registry.GetWarnings();
+  vector<UserFunction> functions = g_registry.GetUserFunctions();
+  bool dimensionless = g_registry.GetBareNumbersAreDimensionless();
+  g_registry.SetCheckContext(vector<UserFunction>(functions.begin(), functions.begin() + min(functions.size(), m_messagesPending - 1)), m_messagesDimensionless);
+  m_messagesPending = 0;
+
+  DiscardSBML();
+  SBMLDocument* testdoc = CreateCheckedRoundTrip(true, true);
+  removeBooleanErrors(testdoc);
+  m_libsbml_info = "";
+  m_libsbml_warnings = "";
+  string trueerrors;
+  ProcessSBMLErrorLog(testdoc->getErrorLog(), trueerrors);
+  delete testdoc;
+
+  g_registry.SetCheckContext(functions, dimensionless);
+  g_registry.ClearWarnings();
+  for (size_t w = 0; w < warnings.size(); w++) {
+    g_registry.AddWarning(warnings[w]);
+  }
+  g_registry.SetError(error);
+  m_sbml.setModel(NULL); //The assignment doesn't.
+  m_sbml = sbml;
+  m_sbmlNeedsLayout = needsLayout;
 }
 
 bool Module::ProcessSBMLErrorLog(SBMLErrorLog* log, string& trueerrors)
@@ -3092,6 +3144,7 @@ bool Module::OrigAssignmentRuleIsAlready(const Variable* var, const map<const Va
 
 bool Module::OrigReactionIsAlready(const Variable* var, const map<const Variable*, Variable>& origmap, const AntimonyReaction* rxn) const
 {
+  if (!rxn->HasName()) return true; //What is left of a deleted reaction.
   map<const Variable*, Variable >::const_iterator origmapiter = origmap.find(var);
   if (origmapiter == origmap.end()) return false;
   std::string cc = ".";

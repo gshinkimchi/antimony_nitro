@@ -169,6 +169,11 @@ pub struct Sbml {
     pub outside: Vec<(u32, u32)>,
     fbc: bool,
     groups: bool,
+    /// Whether any formula has a truth value where a number should be, or a
+    /// number where a truth value should be.
+    pub mixed: bool,
+    /// What stands in csymbols.
+    pub csymbols: Vec<u32>,
     pub has_history: bool,
 
     pub infos: Vec<Info>,
@@ -215,6 +220,8 @@ impl Sbml {
     pub fn clear(&mut self) {
         self.fbc = false;
         self.groups = false;
+        self.mixed = false;
+        self.csymbols.clear();
         self.has_history = false;
         self.infos.clear();
         self.terms.clear();
@@ -271,6 +278,10 @@ impl Sbml {
         Ok(())
     }
 
+    fn has_meta(&self, h: u64) -> bool {
+        self.nmetas > 0 && self.metas[self.meta_slot(h)] == h
+    }
+
     fn meta_slot(&self, h: u64) -> usize {
         let mask = self.metas.len() - 1;
         let mut i = (h >> 32) as usize & mask;
@@ -297,6 +308,8 @@ impl Sbml {
         for h in w.metas.iter().filter(|h| **h != 0) {
             self.add_meta(*h)?;
         }
+        self.mixed |= w.mixed;
+        self.csymbols.extend(w.csymbols.iter().map(|x| s.sym(*x)));
         let bvar = (self.bvars.len() - bvars) as u32;
         self.bvars.extend(w.bvars[bvars..].iter().map(|x| s.sym(*x)));
         self.lambdas.extend(w.lambdas[lambdas..].iter().map(|l| Lambda {
@@ -498,6 +511,32 @@ impl Model {
         }
     }
 
+    /// What has an annotation or notes but no metaid gets one from Antimony.
+    pub fn check_made_metaids(&self) -> R<()> {
+        let mut name = self.b(self.id).to_vec();
+        name.push(b'.');
+        let stem = name.len();
+        let mut clash = |o: &Obj, end: &[u8]| {
+            if o.info == NONE || o.meta.len > 0 {
+                return false;
+            }
+            name.truncate(stem);
+            name.extend_from_slice(self.sym_name(o.id));
+            name.extend_from_slice(end);
+            self.sb.has_meta(hash64(&name).max(1))
+        };
+        let s = &self.sb;
+        if s.units.iter().any(|u| clash(&u.0, b""))
+            || s.comps.iter().chain(&s.params).chain(&s.locals).any(|q| clash(&q.o, b""))
+            || s.species.iter().any(|x| clash(&x.o, b""))
+            || s.reactions.iter().any(|r| clash(&r.o, b"") || clash(&Obj { id: r.o.id, ..r.klo }, b".kineticLaw"))
+            || s.events.iter().any(|e| clash(&e.o, b""))
+        {
+            bail!();
+        }
+        Ok(())
+    }
+
     /// `Module::FixNames`. All that refers to an id does so by its symbol, so
     /// a new name for that is enough.
     pub fn fix_names(&mut self) -> R<()> {
@@ -661,10 +700,13 @@ impl Model {
             };
             let u = self.b(uri);
             let twice = seen[..n].iter().any(|s| self.b(*s) == u);
+            // Not even for a prefix that nothing uses.
+            let sbml = |a: &crate::xml::Attr| self.b(a.name).starts_with(b"xmlns") && self.b(a.val).starts_with(b"http://www.sbml.org/sbml/level");
             if u.starts_with(b"http://www.sbml.org/sbml/level")
+                || self.x.attrs.iter().any(sbml)
                 // Layouts of Level 2.
                 || u.starts_with(b"http://projects.eml.org/bcb/sbml")
-                || (twice && u == RDF)
+                || (twice && (u == RDF || self.sb.level != 2 || self.sb.version != 1))
             {
                 bail!();
             }
@@ -947,23 +989,26 @@ impl Model {
         self.sb.level = level as u8;
         self.sb.version = version as u8;
         let mut o = OBJ;
-        let (mut needs_fbc, mut needs_groups) = (false, false);
+        // Which packages are declared, and for which it says that they are
+        // not needed to understand the model.
+        let (mut has, mut required) = (0u8, 0u8);
         for i in 0..self.x.attrs.len() {
             let a = self.x.attrs[i];
             match self.b(a.name) {
                 b"xmlns" | b"level" | b"version" => {}
-                b"fbc:required" if self.b(a.val) == b"false" => needs_fbc = true,
-                b"groups:required" if self.b(a.val) == b"false" => needs_groups = true,
+                b"fbc:required" if self.b(a.val) == b"false" => required |= 1,
+                b"groups:required" if self.b(a.val) == b"false" => required |= 2,
                 // How a model is drawn. Nothing in a model may use them here.
-                b"layout:required" | b"render:required" if self.b(a.val) == b"false" => {}
+                b"layout:required" if self.b(a.val) == b"false" => required |= 4,
+                b"render:required" if self.b(a.val) == b"false" => required |= 8,
                 n if n.starts_with(b"xmlns:") => {
                     let (p, u) = (&n[6..], self.b(a.val));
                     if u.starts_with(b"http://www.sbml.org/sbml/level") {
                         match p {
-                            b"fbc" if u == FBC && level == 3 => self.sb.fbc = true,
-                            b"groups" if u == GROUPS && level == 3 => self.sb.groups = true,
-                            b"layout" if u == LAYOUT && level == 3 => {}
-                            b"render" if u == RENDER && level == 3 => {}
+                            b"fbc" if u == FBC && level == 3 => has |= 1,
+                            b"groups" if u == GROUPS && level == 3 => has |= 2,
+                            b"layout" if u == LAYOUT && level == 3 => has |= 4,
+                            b"render" if u == RENDER && level == 3 => has |= 8,
                             // Another name for what all is in anyway.
                             b"sbml" if u == self.b(uri) => {}
                             _ => bail!(),
@@ -973,9 +1018,11 @@ impl Model {
                 _ => self.common(a, &mut o)?,
             }
         }
-        if needs_fbc != self.sb.fbc || needs_groups != self.sb.groups {
+        if required != has {
             bail!();
         }
+        self.sb.fbc = has & 1 != 0;
+        self.sb.groups = has & 2 != 0;
         if !self.info(&mut o)? || o.info != NONE || self.tag() != b"model" {
             bail!();
         }
@@ -1172,10 +1219,7 @@ impl Model {
                     }
                 }
                 b"exponent" => {
-                    e.exp = self.double(a.val)?;
-                    if self.sb.level == 2 && e.exp.fract() != 0.0 {
-                        bail!();
-                    }
+                    e.exp = if self.sb.level == 2 { self.integer(a.val)? as f64 } else { self.double(a.val)? + 0.0 };
                 }
                 b"scale" => e.scale = self.integer(a.val)?,
                 b"offset" if self.sb.level == 2 && self.sb.version == 1 && self.b(a.val) == b"0" => {}
@@ -1224,6 +1268,10 @@ impl Model {
     }
 
     fn is_like(&self, e: Elem, like: &[(&[u8], f64)]) -> bool {
+        // Level 2 Version 1 has fewer of them.
+        if self.sb.level == 2 && self.sb.version == 1 && matches!(self.sym_name(e.kind), b"gram" | b"kilogram" | b"dimensionless") {
+            return false;
+        }
         like.iter().any(|(k, x)| self.sym_name(e.kind) == *k && (e.exp == *x || *k == b"dimensionless"))
     }
 
@@ -1244,10 +1292,11 @@ impl Model {
             return Ok(());
         }
         let builtin = self.sb.level == 2 && matches!(b, b"substance" | b"volume" | b"area" | b"length");
+        let builtin = builtin || (self.sb.level == 2 && b == b"avogadro");
         if self.syms[s as usize].qual != D_NONE || !is_kind(b) || builtin || crate::units::fixed_name(b) != b {
             bail!();
         }
-        if !like.is_empty() && !like.iter().any(|(k, x)| *k == b && *x == 1.0) {
+        if !like.is_empty() && !self.is_like(Elem { kind: s, exp: 1.0, mult: 1.0, scale: 0 }, like) {
             bail!();
         }
         Ok(())
@@ -1261,6 +1310,7 @@ impl Model {
         let mut q = Quantity { o: OBJ, size: Num::default(), units: NONE, constant: !l3 };
         let mut outside = NONE;
         let mut constant = !l3;
+        let mut flat = false;
         for i in 0..self.x.attrs.len() {
             let a = self.x.attrs[i];
             match self.b(a.name) {
@@ -1270,14 +1320,15 @@ impl Model {
                     q.constant = self.bool(a.val)?;
                     constant = true;
                 }
-                b"spatialDimensions" if matches!(self.b(a.val), b"1" | b"2" | b"3") => {}
+                b"spatialDimensions" if matches!(self.b(a.val), b"1" | b"2" | b"3") => flat = self.b(a.val) != b"3",
                 b"outside" if !l3 => {
                     outside = self.sid(a.val)?;
                 }
                 _ => self.named(a, &mut q.o)?,
             }
         }
-        if !constant || q.o.id == NONE {
+        // The unit of a length or an area has rules of its own.
+        if !constant || q.o.id == NONE || (flat && q.units != NONE) {
             bail!();
         }
         self.declare(q.o.id, D_COMP)?;
@@ -1470,7 +1521,7 @@ impl Model {
                     seen |= 1;
                 }
                 b"fast" => {
-                    if self.bool(a.val)? {
+                    if self.bool(a.val)? || (l3 && self.sb.version > 1) {
                         bail!();
                     }
                     seen |= 2;
@@ -1634,6 +1685,7 @@ impl Model {
         }
         r.n0 = self.nodes.len() as u32;
         r.kl = self.math()?;
+        self.sb.mixed |= self.is_truth(r.kl);
         r.n1 = self.nodes.len() as u32;
         if self.child()? {
             let (list, item): (&[u8], &[u8]) = if self.sb.level == 3 {
@@ -1661,6 +1713,10 @@ impl Model {
                 let mut q = self.quantity(item, false)?;
                 let s = q.o.id;
                 if self.taken(s, D_LOCAL)? || is_kind(self.sym_name(s)) {
+                    bail!();
+                }
+                let used = self.sb.refs[r.r0 as usize..].iter().any(|x| x.sp == s) || self.sb.mods[r.m0 as usize..].iter().any(|x| x.sp == s);
+                if used && self.sb.level == 3 && self.sb.version > 1 || self.sb.csymbols.contains(&s) {
                     bail!();
                 }
                 name.truncate(stem);
@@ -1757,6 +1813,9 @@ impl Model {
                 *(if delay { &mut e.delay } else { &mut e.prio }) = n;
                 more = self.child()?;
             }
+        }
+        if !l3 && !e.from_trig && e.delay == NONE {
+            bail!();
         }
         if !more || self.tag() != b"listOfEventAssignments" || self.x.empty || !self.x.attrs.is_empty() || o.sbo != 0 {
             bail!();
@@ -2000,6 +2059,20 @@ impl Model {
     /// Checks references and what may change what.
     pub fn check_sbml(&mut self) -> R<()> {
         let l2 = self.sb.level == 2;
+        if self.sb.csymbols.iter().any(|s| !matches!(self.syms[*s as usize].qual, D_NONE | D_UNIT)) {
+            bail!();
+        }
+        // Antimony gives the model its id as metaid, so nothing else may have that.
+        if self.b(self.sb.model.unwrap().meta) != self.b(self.id) && self.sb.has_meta(hash64(self.b(self.id)).max(1)) {
+            bail!();
+        }
+        // Antimony puts the model's functions in the formulas that use them,
+        // unless libSBML has anything against the document. That includes
+        // what Antimony itself forgives: mixing truth values and numbers,
+        // and before Level 2 Version 4 also units and terms of SBO.
+        if !self.sb.lambdas.is_empty() && (self.sb.mixed || (l2 && self.sb.version < 4)) {
+            bail!();
+        }
         for &(c, mut o) in &self.sb.outside {
             // They must be there, and not go round in circles.
             let mut steps = 0;
@@ -2076,10 +2149,20 @@ impl Model {
             let ruled = self.sb.ruled.get(s.o.id as usize).is_some_and(|r| r[1] != NONE);
             marks[s.o.id as usize] = s.constant as u8 | (!s.boundary && (s.constant || ruled)) as u8 * 2;
         }
+        let mut from = 0;
         for r in &self.sb.rules {
-            if marks[r.sym as usize] & 1 != 0 {
+            let m = marks[r.sym as usize];
+            if m & 1 != 0 || (!r.rate && m & 4 != 0) {
                 bail!();
             }
+            // In Level 2 Version 1 a formula may not use what a later rule
+            // sets. No functions here: the root is the last node of a formula.
+            if l2 && self.sb.version == 1 && !r.rate {
+                for n in self.nodes[from..=r.root as usize].iter().filter(|n| n.op == N_NAME) {
+                    marks[n.a as usize] |= 4;
+                }
+            }
+            from = r.root as usize + 1;
         }
         for a in &self.sb.asgs {
             let assigned = self.sb.ruled.get(a.sym as usize).is_some_and(|r| r[1] != NONE && !self.sb.rules[r[1] as usize].rate);

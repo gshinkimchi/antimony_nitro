@@ -68,6 +68,7 @@ private:
   bool m_writeNameToSBML;
   bool m_writeTimestampToSBML;
   bool m_bareNumbersAreDimensionless;
+  bool m_notesHaveReferences;
   bool m_eof;
 
   bool m_removeFunctionDefinitions;
@@ -240,7 +241,14 @@ public:
 
   //Defaults
   void SetBareNumbersAreDimensionless(bool dimensionless);
+  void DiscardSBML();
+  void PrepareForChange(bool changesMessages = true);
+  const std::vector<UserFunction>& GetUserFunctions() const { return m_userfunctions; }
+  void SetCheckContext(const std::vector<UserFunction>& functions, bool dimensionless) { m_userfunctions = functions; m_bareNumbersAreDimensionless = dimensionless; }
   bool GetBareNumbersAreDimensionless();
+  //Whether any notes had a numeric character reference so far.  See Module::Finalize.
+  void SetNotesHaveReferences() { m_notesHaveReferences = true; }
+  bool GetNotesHaveReferences() const { return m_notesHaveReferences; }
 
   int  ConvertDistribAnnotation(libsbml::SBMLDocument* document);
 };

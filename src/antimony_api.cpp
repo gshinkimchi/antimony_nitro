@@ -339,15 +339,62 @@ LIB_EXTERN long loadAntimonyFile(const char* filename)
   return ParseFile(oldlocale);
 }
 
+// In Level 2, a unit that doesn't exist or doesn't fit is an error and not a warning (rules 20507, 20508,
+// 20509, 20608 and 20701 of libSBML).
+static bool HasOnlyFittingUnits(const Model* model)
+{
+  if (model == NULL) return false;
+  for (unsigned int c=0; c<model->getNumCompartments(); c++) {
+    const Compartment* comp = model->getCompartment(c);
+    unsigned int dims = comp->getSpatialDimensions();
+    if (!comp->isSetUnits() || dims == 0) continue;
+    const string& units = comp->getUnits();
+    const UnitDefinition* ud = model->getUnitDefinition(units);
+    if (units == "dimensionless" || (ud != NULL && ud->isVariantOfDimensionless())) continue;
+    if (dims == 1 && (units == "length" || units == "metre" || (ud != NULL && ud->isVariantOfLength()))) continue;
+    if (dims == 2 && (units == "area" || (ud != NULL && ud->isVariantOfArea()))) continue;
+    if (dims == 3 && (units == "volume" || units == "litre" || (ud != NULL && ud->isVariantOfVolume()))) continue;
+    return false;
+  }
+  for (unsigned int s=0; s<model->getNumSpecies(); s++) {
+    if (!model->getSpecies(s)->isSetSubstanceUnits()) continue;
+    const string& units = model->getSpecies(s)->getSubstanceUnits();
+    const UnitDefinition* ud = model->getUnitDefinition(units);
+    if (units != "substance" && units != "item" && units != "mole" && units != "dimensionless" && units != "gram" && units != "kilogram"
+        && (ud == NULL || !(ud->isVariantOfSubstance() || ud->isVariantOfDimensionless() || ud->isVariantOfMass()))) {
+      return false;
+    }
+  }
+  vector<const Parameter*> params;
+  for (unsigned int n=0; n<model->getNumParameters(); n++) {
+    params.push_back(model->getParameter(n));
+  }
+  for (unsigned int r=0; r<model->getNumReactions(); r++) {
+    const KineticLaw* kl = model->getReaction(r)->getKineticLaw();
+    for (unsigned int n=0; kl != NULL && n<kl->getNumParameters(); n++) {
+      params.push_back(kl->getParameter(n));
+    }
+  }
+  for (size_t n=0; n<params.size(); n++) {
+    const string& units = params[n]->getUnits();
+    if (params[n]->isSetUnits() && !Unit::isUnitKind(units, model->getLevel(), model->getVersion())
+        && !Unit::isBuiltIn(units, model->getLevel()) && model->getUnitDefinition(units) == NULL) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // SBMLFunctionDefinitionConverter validates the whole document, including its
 // units, before it does anything, and refuses to continue on any error (or on
 // ApplyCiMustBeUserFunction).  That validation can take longer than everything
 // else combined.  Returns true if the checks already done on 'doc' prove it
 // would pass:  the only checks we skipped were for units, and those can only be
-// warnings from L2V4 on.  Must be called before any errors are removed.
+// warnings from L2V4 on, except for the few above.  Must be called before any
+// errors are removed.
 static bool CanInlineFunctionsUnchecked(SBMLDocument* doc)
 {
-  bool unitsAreWarnings = doc->getLevel() > 2 || (doc->getLevel() == 2 && doc->getVersion() >= 4);
+  bool unitsAreWarnings = doc->getLevel() > 2 || (doc->getLevel() == 2 && doc->getVersion() >= 4 && HasOnlyFittingUnits(doc->getModel()));
   SBMLErrorLog* log = doc->getErrorLog();
   return unitsAreWarnings
     && log->getNumFailsWithSeverity(LIBSBML_SEV_ERROR) == 0
@@ -355,10 +402,28 @@ static bool CanInlineFunctionsUnchecked(SBMLDocument* doc)
     && !log->contains(ApplyCiMustBeUserFunction);
 }
 
+static bool CallsAnyOf(const ASTNode* node, const ListOfFunctionDefinitions* fns)
+{
+  if (node->getType() == AST_FUNCTION) {
+    // A function without a formula, which is allowed in L3V2, stays.
+    const FunctionDefinition* fd = fns->get(node->getName());
+    if (fd != NULL && fd->getBody() != NULL) return true;
+  }
+  for (unsigned int i=0; i<node->getNumChildren(); i++) {
+    if (CallsAnyOf(node->getChild(i), fns)) return true;
+  }
+  return false;
+}
+
 template <class T> static void InlineFunctionsIn(T* parent, const ListOfFunctionDefinitions* fns)
 {
   if (parent != NULL && parent->isSetMath()) {
-    SBMLTransforms::replaceFD(const_cast<ASTNode*>(parent->getMath()), fns);
+    // replaceFD gives up after a few rounds, which is too early for deeply nested calls of a function that
+    // returns one of its arguments.  This ends, because a function that calls itself is an error.
+    ASTNode* math = const_cast<ASTNode*>(parent->getMath());
+    do {
+      SBMLTransforms::replaceFD(math, fns);
+    } while (CallsAnyOf(math, fns));
   }
 }
 
@@ -492,7 +557,7 @@ LIB_EXTERN long loadSBMLFile(const char* filename)
   long fast = g_fastpath.LoadSBMLFile(filename);
   if (fast != 0) return fast;
   g_registry.ClearModules();
-  SBMLDocument* document = readSBML(filename);
+  SBMLDocument* document = readDocumentFromFile(filename);
   long retval = CheckAndAddSBMLDoc(document);
   if (retval == -1  && g_registry.GetError().empty()) {
     stringstream errorstream;
@@ -513,7 +578,7 @@ LIB_EXTERN long loadSBMLString(const char* model)
 long ParseSBMLString(const char* model, const char* location, long handle)
 {
   g_registry.ClearModules();
-  SBMLDocument* document = readSBMLFromString(model);
+  SBMLDocument* document = readDocumentFromString(model);
   string loc;
   if (location) {
     loc = location;
@@ -2417,6 +2482,8 @@ LIB_EXTERN char* getSBMLWarnings(const char* moduleName)
 
 LIB_EXTERN bool addDefaultInitialValues(const char* moduleName)
 {
+  g_registry.PrepareForChange();
+  g_registry.DiscardSBML(); //It would not have the new values.
   if (moduleName == NULL) {
     g_registry.GetMainModule()->AddDefaultInitialValues();
     return false;

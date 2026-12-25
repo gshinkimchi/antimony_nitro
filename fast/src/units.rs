@@ -304,8 +304,9 @@ impl Model {
                 }
             }
         }
-        // A factor such as 0.5 makes for a name that SBML does not allow.
-        if self.syms[sym as usize].kind != T_WORD || !u.name.iter().all(|c| CLS[*c as usize] != 0) {
+        // A factor such as 0.5 makes for a name that SBML does not allow, and
+        // Antimony takes the last `s` off one.
+        if fixed_name(&u.name) != u.name || self.syms[sym as usize].kind != T_WORD || !u.name.iter().all(|c| CLS[*c as usize] != 0) {
             bail!();
         }
         let v = self.var(sym);

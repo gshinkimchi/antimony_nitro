@@ -423,6 +423,14 @@ impl Model {
     pub fn prefixes(&mut self) -> R<()> {
         for i in 0..self.x.attrs.len() {
             let a = self.x.attrs[i];
+            if self.b(a.name).starts_with(b"xmlns") {
+                // The parser of the C++ library refuses spaces, and two names
+                // that are its own. A reference could be either.
+                let u = self.b(a.val);
+                if u.iter().any(|c| *c <= b' ' || *c == b'&') || u.starts_with(b"http://www.w3.org/XML/") || u.starts_with(b"http://www.w3.org/2000/xmlns") {
+                    bail!();
+                }
+            }
             if self.b(a.name).starts_with(b"xmlns:") {
                 let p = Str { off: a.name.off + 6, len: a.name.len - 6 };
                 if p.len == 0 || a.val.len == 0 || self.b(p).contains(&b':') || self.b(p).starts_with(b"xml") {

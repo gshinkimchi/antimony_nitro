@@ -3978,7 +3978,7 @@ yyreduce:
 #line 757 "antimony.ypp"
                   { Module* module = g_registry.GetModule(*(yyvsp[-4].word));
                     if (module && (yyvsp[-2].word) && CaselessStrCmp(true, *((yyvsp[-2].word)), "sboTerm")) {
-                      module->SetSBOTerm(lround((yyvsp[0].num)));
+                      g_registry.PrepareForChange(); module->SetSBOTerm(lround((yyvsp[0].num)));
                     }
                     else {
                       g_registry.SetError("Invalid syntax '" + *((yyvsp[-4].word)) + "." + *((yyvsp[-2].word)) + "'. The only thing that can be set on '" + *((yyvsp[-4].word)) + "' this way is 'sboTerm'.");
@@ -3992,7 +3992,7 @@ yyreduce:
 #line 768 "antimony.ypp"
                   { Module* function = g_registry.GetModule(*(yyvsp[-4].word));
                     if (function && (yyvsp[-2].word) &&  CaselessStrCmp(true, *((yyvsp[-2].word)), "sboTerm")) {
-                      function->SetSBOTerm(lround((yyvsp[0].num)));
+                      g_registry.PrepareForChange(); function->SetSBOTerm(lround((yyvsp[0].num)));
                     }
                     else {
                       g_registry.SetError("Invalid syntax '" + *((yyvsp[-4].word)) + "." + *((yyvsp[-2].word)) + "'. The only thing that can set '" + *((yyvsp[-4].word)) + "' to a number is 'sboTerm'.");
@@ -4006,7 +4006,7 @@ yyreduce:
 #line 778 "antimony.ypp"
                   { Module* function = g_registry.GetModule(*(yyvsp[-4].word));
                     if (function && (yyvsp[-2].word) &&  CaselessStrCmp(true, *((yyvsp[-2].word)), "autolayout")) {
-                      if (function->SetLayout((yyvsp[0].word))) YYABORT;
+                      g_registry.PrepareForChange(); if (function->SetLayout((yyvsp[0].word))) YYABORT;
                     }
                     else {
                       g_registry.SetError("Invalid syntax '" + *((yyvsp[-4].word)) + "." + *((yyvsp[-2].word)) + "'. The only thing that can set on '" + *((yyvsp[-4].word)) + "' to a string is 'layout'.");
@@ -4090,13 +4090,13 @@ yyreduce:
 
   case 279: /* modulename: "name of an existing module" "'is'" "text string" lineend  */
 #line 846 "antimony.ypp"
-                { g_registry.GetModule(*(yyvsp[-3].word))->SetDisplayName(*(yyvsp[-1].word)); }
+                { g_registry.PrepareForChange(); g_registry.GetModule(*(yyvsp[-3].word))->SetDisplayName(*(yyvsp[-1].word)); }
 #line 4095 "antimony.tab.cpp"
     break;
 
   case 280: /* functionname: "name of an existing function" "'is'" "text string" lineend  */
 #line 848 "antimony.ypp"
-                { g_registry.GetModule(*(yyvsp[-3].word))->SetDisplayName(*(yyvsp[-1].word)); }
+                { g_registry.PrepareForChange(); g_registry.GetModule(*(yyvsp[-3].word))->SetDisplayName(*(yyvsp[-1].word)); }
 #line 4101 "antimony.tab.cpp"
     break;
 

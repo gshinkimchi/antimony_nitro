@@ -17,7 +17,25 @@ TAGS = '''<br/> <p>a</p> <b>x</b> <i>x</i> <a href="u">t</a> <ul><li>x</li></ul>
 TAGS = re.findall(r'(?:<[^>]*>[^<\s]*)+', TAGS)
 
 
+# Many rules hold for some versions of SBML only.
+VERSIONS = {'2.1': 'level2', '2.2': 'level2/version2', '2.3': 'level2/version3', '2.4': 'level2/version4', '2.5': 'level2/version5',
+            '3.1': 'level3/version1/core', '3.2': 'level3/version2/core'}
+
+
+def other_version(rng, text):
+    root = re.search(r'<sbml\b[^>]*>', text)
+    level, version = (re.search(rf'\s{a}="(\d)"', root[0] if root else '') for a in ('level', 'version'))
+    if not level or not version or f'{level[1]}.{version[1]}' not in VERSIONS: return text
+    old, new = f'{level[1]}.{version[1]}', rng.choice(list(VERSIONS))
+    if new[0] != old[0] and rng.random() < .9: return text
+    changed = root[0].replace(level[0], f' level="{new[0]}"').replace(version[0], f' version="{new[2]}"')
+    return text.replace(root[0], changed.replace(f'/sbml/{VERSIONS[old]}"', f'/sbml/{VERSIONS[new]}"'))
+
+
 def edit(rng, text):
+    if rng.random() < .1: text = other_version(rng, text)
+    # Models without an id are left to the C++ code.
+    if rng.random() < .5: text = re.sub(r'<model\b(?![^>]*\s(id|name)\s*=)', '<model id="m0"', text)
     t = TAG.findall(text)
     for _ in range(rng.choice([1, 1, 1, 2, 3])):
         i = rng.randrange(len(t))

@@ -101,6 +101,9 @@ private:
   // True if m_sbml was built for validation only, and still needs its layout
   // before it can be exported.
   bool m_sbmlNeedsLayout;
+  //What CompleteSBMLMessages needs, if it still has work to do: the number of functions + 1, and a setting.
+  size_t m_messagesPending;
+  bool m_messagesDimensionless;
   // Name -> variable lookup for GetVariableFromSymbol.  Only filled for the
   // duration of CreateSBMLModel, when no variable can be renamed or removed.
   std::unordered_map<std::string, const Variable*> m_symbolIndex;
@@ -235,8 +238,9 @@ public:
 
   //Output for the API
   bool Finalize();
-  std::string GetSBMLInfo() const {return m_libsbml_info;};
-  std::string GetSBMLWarnings() const {return m_libsbml_warnings;};
+  void CompleteSBMLMessages();
+  std::string GetSBMLInfo() {CompleteSBMLMessages(); return m_libsbml_info;};
+  std::string GetSBMLWarnings() {CompleteSBMLMessages(); return m_libsbml_warnings;};
   bool CheckUndefined(const Formula* form);
   size_t GetNumVariablesOfType(return_type rtype, bool comp) const;
   const Variable* GetNthVariableOfType(return_type rtype, size_t n, bool comp) const;
@@ -259,6 +263,7 @@ public:
   // good enough to validate, but not to export.
   const libsbml::SBMLDocument* GetSBML(bool comp, bool layout=true);
   libsbml::Model* GetModelIfCreated();
+  bool HasHierarchicalSBML() {return m_sbml.getModel() != NULL && m_sbml.getPackageRequired("comp");};
   void  CreateSBMLModel(bool comp, bool layout=true);
   libsbml::SBMLDocument* CreateCheckedRoundTrip(bool comp, bool layout);
   void  DiscardSBML(); //Forces the SBML to be recreated when next asked for.

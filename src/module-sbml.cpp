@@ -1703,7 +1703,10 @@ void Module::LoadSBML(Model* sbml)
     }
     //Put reactants, products, and the formula together:
     Variable* arxn = AddNewReaction(reactants, rxntype, products, &formula, var);
-    if (reaction->isSetKineticLaw()) {
+    if (arxn == NULL) {
+      g_registry.AddWarning("Unable to read reaction '" + reaction->getId() + "'.  " + g_registry.GetError());
+    }
+    if (arxn != NULL && reaction->isSetKineticLaw()) {
       const KineticLaw* kl = reaction->getKineticLaw();
       if (kl->isSetSBOTerm() || kl->getNumCVTerms() > 0 || kl->isSetNotes() || kl->isSetMetaId()) {
         string kineticLawStr = "kineticLaw";
@@ -1712,7 +1715,7 @@ void Module::LoadSBML(Model* sbml)
         klw->ReadAnnotationFrom(kl);
       }
     }
-    if (reaction->isSetCompartment()) {
+    if (arxn != NULL && reaction->isSetCompartment()) {
       if (m_defaultCompartments.find(reaction->getCompartment()) == m_defaultCompartments.end()) {
         Variable* compartment = AddOrFindVariable(&(reaction->getCompartment()));
         compartment->SetType(varCompartment);

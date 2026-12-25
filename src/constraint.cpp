@@ -693,6 +693,7 @@ bool AntimonyConstraint::calculateFluxBounds()
     }
     return true;
   }
+  m_rxnId = "--";
   return false;
 }
 

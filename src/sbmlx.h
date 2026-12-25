@@ -34,6 +34,9 @@ UnitDef GetUnitDefFrom(const libsbml::UnitDefinition* unitdefinition, std::strin
 void checkConsistencyExceptUnits(libsbml::SBMLDocument* doc);
 void removeBooleanErrors(libsbml::SBMLDocument* doc);
 void removeSBOErrors(libsbml::SBMLDocument* doc);
+//Read a document from a string or a file.  Any problem is in the document's error log.
+libsbml::SBMLDocument* readDocumentFromString(const char* sbml);
+libsbml::SBMLDocument* readDocumentFromFile(const char* filename);
 void removeFBCStrictErrors(libsbml::SBMLDocument* doc);
 
 /// Remove all metaids from document - allows comparisons without metaids

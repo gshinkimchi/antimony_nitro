@@ -64,8 +64,9 @@ def work(out, ids):
 
 
 def files(*endings):
-    return sorted(f for d in ('src/test/test-data', 'doc/examples', 'testdir', 'testmodels')
-                  for f in glob.glob(f'{ROOT}/{d}/**/*', recursive=True) if f.endswith(endings))
+    """The models of this repository, or those in the folder MODELS."""
+    folders = [os.environ['MODELS']] if 'MODELS' in os.environ else [f'{ROOT}/{d}' for d in ('src/test/test-data', 'doc/examples', 'testdir', 'testmodels')]
+    return sorted(f for d in folders for f in glob.glob(f'{d}/**/*', recursive=True) if f.endswith(endings))
 
 
 def main(me):

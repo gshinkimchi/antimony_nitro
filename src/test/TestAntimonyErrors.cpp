@@ -575,3 +575,126 @@ TEST(AntimonyErrors, functionOfRational)
   }
   freeAll();
 }
+
+// These used to crash: kinetic laws with a metaid, but no formula that can be used.
+TEST(AntimonyErrors, kineticLawWithoutFormula)
+{
+  const char* starts[] = {
+    "<sbml xmlns=\"http://www.sbml.org/sbml/level3/version2/core\" level=\"3\" version=\"2\"><model id=\"m\"><listOfReactions>"
+      "<reaction id=\"r\" reversible=\"true\"><kineticLaw metaid=\"law\">",
+    "<sbml xmlns=\"http://www.sbml.org/sbml/level2\" level=\"2\" version=\"1\"><model id=\"m\">"
+      "<listOfCompartments><compartment id=\"c\"/></listOfCompartments>"
+      "<listOfSpecies><species id=\"A\" compartment=\"c\" initialAmount=\"1\"/></listOfSpecies><listOfReactions>"
+      "<reaction id=\"r\"><listOfReactants><speciesReference species=\"A\"/></listOfReactants>"
+      "<kineticLaw metaid=\"law\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\">"
+      "<apply><power/><cn>1</cn><cn>2</cn><cn>3</cn></apply></math>",
+  };
+  for (const char* start : starts) {
+    clearPreviousLoads();
+    std::string sbml = std::string("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n") + start + "</kineticLaw></reaction></listOfReactions></model></sbml>";
+    EXPECT_NE(loadSBMLString(sbml.c_str()), -1) << getLastError();
+  }
+  freeAll();
+}
+
+// This used to end the program: libSBML throws an exception when the namespace is that of another version.
+TEST(AntimonyErrors, stoichiometryMathWithWrongNamespace)
+{
+  clearPreviousLoads();
+  EXPECT_EQ(loadSBMLString("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+    "<sbml xmlns=\"http://www.sbml.org/sbml/level2\" level=\"2\" version=\"3\"><model id=\"m\"><listOfReactions>"
+    "<reaction id=\"r\"><listOfReactants><speciesReference species=\"A\"><stoichiometryMath/></speciesReference></listOfReactants>"
+    "</reaction></listOfReactions></model></sbml>"), -1);
+  freeAll();
+}
+
+// This used to be an error: 'f' was used as a function, but no such function was defined.
+TEST(AntimonyErrors, nestedCallsOfFunctionThatReturnsArgument)
+{
+  clearPreviousLoads();
+  std::string call = "<ci>b</ci>";
+  for (int i = 0; i < 9; i++) {
+    call = "<apply><ci>f</ci><cn>1</cn>" + call + "</apply>";
+  }
+  std::string math = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\">";
+  std::string sbml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+    "<sbml xmlns=\"http://www.sbml.org/sbml/level3/version1/core\" level=\"3\" version=\"1\"><model id=\"m\">"
+    "<listOfFunctionDefinitions><functionDefinition id=\"f\">" + math +
+    "<lambda><bvar><ci>x</ci></bvar><bvar><ci>y</ci></bvar><ci>y</ci></lambda></math></functionDefinition></listOfFunctionDefinitions>"
+    "<listOfParameters><parameter id=\"a\" constant=\"false\"/><parameter id=\"b\" value=\"1\" constant=\"true\"/></listOfParameters>"
+    "<listOfRules><assignmentRule variable=\"a\">" + math + call + "</math></assignmentRule></listOfRules></model></sbml>";
+  setRemoveFunctionDefinitions(true);
+  long loaded = loadSBMLString(sbml.c_str());
+  setRemoveFunctionDefinitions(false);
+  ASSERT_NE(loaded, -1) << getLastError();
+  EXPECT_NE(std::string(getAntimonyString(NULL)).find("a := b;"), std::string::npos) << getAntimonyString(NULL);
+  freeAll();
+}
+
+// These used to crash.
+TEST(AntimonyErrors, constraintsThatAreNoFluxBounds)
+{
+  for (const char* constraint : {"!(a > 1)", "a > 1 || b > 1", "a > 1 && b > 1 && a > b", "true"}) {
+    clearPreviousLoads();
+    ASSERT_NE(loadAntimonyString((std::string("a = 3; b = 2; constraint c1: ") + constraint + ";").c_str()), -1) << getLastError();
+    EXPECT_NE(std::string(getSBMLString(NULL)).find("</constraint>"), std::string::npos) << constraint;
+  }
+  freeAll();
+}
+
+// These used to be read as whole numbers.
+TEST(AntimonyErrors, unitWithFractionalExponent)
+{
+  clearPreviousLoads();
+  ASSERT_NE(loadAntimonyString("unit u = mole^1.5; a = 1 u;"), -1) << getLastError();
+  std::string sbml = getSBMLString(NULL);
+  ASSERT_NE(loadSBMLString(sbml.c_str()), -1) << getLastError();
+  EXPECT_NE(std::string(getAntimonyString(NULL)).find("unit u = mole^1.5;"), std::string::npos) << getAntimonyString(NULL);
+  freeAll();
+}
+
+// Used to crash, and to write a reaction without a name.
+TEST(AntimonyErrors, deletedReactionOfNestedSubmodel)
+{
+  clearPreviousLoads();
+  const char* begin = "<sbml xmlns='http://www.sbml.org/sbml/level3/version1/core' xmlns:comp='http://www.sbml.org/sbml/level3/version1/comp/version1' level='3' version='1' comp:required='true'>"
+    "<model id='main'><comp:listOfSubmodels><comp:submodel comp:id='B' comp:modelRef='sub1'><comp:listOfDeletions>"
+    "<comp:deletion comp:idRef='A'><comp:sBaseRef comp:idRef='J0'/></comp:deletion>"
+    "</comp:listOfDeletions></comp:submodel></comp:listOfSubmodels></model><comp:listOfModelDefinitions>"
+    "<comp:modelDefinition id='sub2'><listOfCompartments><compartment id='c' spatialDimensions='3' size='1' constant='true'/></listOfCompartments>"
+    "<listOfSpecies><species id='y' compartment='c' hasOnlySubstanceUnits='false' boundaryCondition='false' constant='false'/></listOfSpecies>"
+    "<listOfReactions><reaction id='J0' reversible='true' fast='false'><listOfProducts><speciesReference id='s' species='y' stoichiometry='1' constant='true'/></listOfProducts></reaction></listOfReactions>"
+    "</comp:modelDefinition><comp:modelDefinition id='sub1'><comp:listOfSubmodels><comp:submodel comp:id='A' comp:modelRef='sub2'>"
+    "<comp:listOfDeletions><comp:deletion comp:idRef='s'/></comp:listOfDeletions></comp:submodel></comp:listOfSubmodels></comp:modelDefinition>"
+    "</comp:listOfModelDefinitions></sbml>";
+  ASSERT_NE(loadSBMLString(begin), -1) << getLastError();
+  std::string antimony = getAntimonyString(NULL);
+  EXPECT_EQ(antimony.find("\n  : "), std::string::npos) << antimony;
+  freeAll();
+}
+
+// Changes after the SBML was created used to have no effect on it, or another one than before.
+TEST(AntimonyErrors, changesAfterLoading)
+{
+  clearPreviousLoads();
+  ASSERT_NE(loadAntimonyString("model m()\n  S1 -> ; k*S1; compartment c;\n  model identity \"urn:a\";\nend\nm publication \"urn:b\"\nm is \"late\"\n"), -1) << getLastError();
+  std::string before = getSBMLString(NULL);
+  EXPECT_NE(before.find("name=\"late\""), std::string::npos) << before;
+  EXPECT_LT(before.find("bqmodel:isDescribedBy"), before.find("bqbiol:is>")) << before;
+  EXPECT_EQ(before.find("value=\"1\""), std::string::npos) << before;
+  addDefaultInitialValues(NULL);
+  EXPECT_NE(std::string(getSBMLString(NULL)).find("value=\"1\""), std::string::npos) << getSBMLString(NULL);
+  EXPECT_NE(std::string(getCompSBMLString(NULL)).find("value=\"1\""), std::string::npos) << getCompSBMLString(NULL);
+  freeAll();
+}
+
+// Used to crash.
+TEST(AntimonyErrors, layoutWithDimensionlessNumbers)
+{
+  clearPreviousLoads();
+  setBareNumbersAreDimensionless(true);
+  long loaded = loadAntimonyString("model.layout.width = 300; S1 -> S2; k*S1; k = 1;");
+  setBareNumbersAreDimensionless(false);
+  ASSERT_NE(loaded, -1) << getLastError();
+  freeAll();
+}

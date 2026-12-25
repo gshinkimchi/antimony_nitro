@@ -385,7 +385,7 @@ TEST(AntimonyAPI, test_SBMLWarnings)
   int ret = loadString("const S1");
   EXPECT_TRUE(ret != -1);
 
-  EXPECT_STREQ(getSBMLWarnings(NULL), "As a principle of best modeling practice, the <parameter> should set an initial value rather than be left undefined. Doing so improves the portability of models between different simulation and analysis systems, and helps make it easier to detect potential errors in models.\n The <parameter> with the id 'S1' does not have 'value' attribute, nor is its initial value set by an <initialAssignment> or <assignmentRule>.\n");
+  EXPECT_STREQ(getSBMLWarnings(NULL), "As a principle of best modeling practice, the <parameter> should set an initial value rather than be left undefined. Doing so improves the portability of models between different simulation and analysis systems, and helps make it easier to detect potential errors in models.\n The <parameter> with the id 'S1' does not have 'value' attribute, nor is its initial value set by an <initialAssignment> or <assignmentRule>.\n\nDue to the need to instantiate models, modelDefinitions, submodels etc. for the purposes of validation it is problematic to reliably report line numbers when performing validation on models using the Hierarchical Model Composition package.\n\nAs a principle of best modeling practice, the <parameter> should set an initial value rather than be left undefined. Doing so improves the portability of models between different simulation and analysis systems, and helps make it easier to detect potential errors in models.\n The <parameter> with the id 'S1' does not have 'value' attribute, nor is its initial value set by an <initialAssignment> or <assignmentRule>.\n");
 
   freeAll();
 }

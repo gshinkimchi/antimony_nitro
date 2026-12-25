@@ -19,7 +19,7 @@ UnitElement::UnitElement(string kind)
 
 UnitElement::UnitElement(const Unit* unit)
   : m_kind(UnitKind_toString(unit->getKind()))
-  , m_exponent(unit->getExponent())
+  , m_exponent(isfinite(unit->getExponentAsDouble()) ? unit->getExponentAsDouble() + 0.0 : unit->getExponent()) //No negative zero
   , m_multiplier(unit->getMultiplier())
   , m_scale(unit->getScale())
 {

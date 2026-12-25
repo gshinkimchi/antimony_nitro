@@ -419,6 +419,8 @@ pub struct Model {
     pub next_number: [u32; 4],
     /// The variable `default_compartment` if there is one, or NONE.
     pub explicit_default: u32,
+    /// Something has the name of a unit that Antimony added: not for us.
+    pub unit_clash: bool,
 
     pub by_type: [Vec<u32>; 11],
     pub need_default: bool,
@@ -485,6 +487,7 @@ impl Model {
         self.next_number = [0; 4];
         self.fbc.clear();
         self.explicit_default = NONE;
+        self.unit_clash = false;
         for l in &mut self.by_type {
             l.clear();
         }

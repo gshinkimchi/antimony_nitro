@@ -52,6 +52,7 @@ Registry::Registry()
     m_writeNameToSBML(true),
     m_writeTimestampToSBML(false),
     m_bareNumbersAreDimensionless(false),
+    m_notesHaveReferences(false),
     m_eof(false),
     m_removeFunctionDefinitions(true),
     input(NULL)
@@ -160,7 +161,7 @@ void Registry::ClearDirectories()
 int Registry::OpenString(string model)
 {
   //Try opening as SBML:
-  SBMLDocument* document = readSBMLFromString(model.c_str());
+  SBMLDocument* document = readDocumentFromString(model.c_str());
   int sbmlcheck = CheckAndAddSBMLIfGood(document);
   delete document;
   if (sbmlcheck==2) return 2;
@@ -214,7 +215,7 @@ int Registry::OpenFile(const string& filename, bool antOnly)
 
   //Try opening as SBML:
   //if (!antOnly) {
-    SBMLDocument* document = readSBML(newname.c_str());
+    SBMLDocument* document = readDocumentFromFile(newname.c_str());
     if (CheckAndAddSBMLIfGood(document)==2) {
       delete document;
       return 2;
@@ -950,6 +951,7 @@ bool Registry::AddVariableToCurrentExportList(Variable* export_var)
 
 void Registry::NewUserFunction(const string* name)
 {
+  PrepareForChange(false); //The SBML of every module has all functions.
   m_isfunction = true;
   UserFunction newfunc(*name);
   m_userfunctionnames.push_back(*name);
@@ -1385,7 +1387,9 @@ size_t Registry::SaveModules()
   m_oldmodules.push_back(m_modules);
   //'GetSBML' creates these again if needed; no need to keep them in memory.
   for (size_t mod=0; mod<m_oldmodules.back().size(); mod++) {
-    m_oldmodules.back()[mod].DiscardSBML();
+    if (!m_oldmodules.back()[mod].HasHierarchicalSBML()) {
+      m_oldmodules.back()[mod].DiscardSBML();
+    }
   }
   m_olduserfunctions.push_back(m_userfunctions);
   m_oldmodulemaps.push_back(m_modulemap);
@@ -1492,6 +1496,7 @@ bool Registry::GetRemoveFunctionDefinitions()
 
 bool Registry::ProcessGlobalCVTerm(const string* name, const string* qual, const vector<string>& resources)
 {
+  PrepareForChange();
   if (name && qual) {
     Module* module = GetModule(*name);
     if (!module) {
@@ -1607,6 +1612,7 @@ bool Registry::ProcessGlobalCreatorTerm(const string* name, const string* creato
 
 bool Registry::ProcessGlobalCreatorTerm(const string* name, const string* creator, const string* cterm, const vector<string>& resources)
 {
+    PrepareForChange();
     if (name) {
         Module* module = GetModule(*name);
         if (!module) {
@@ -1719,11 +1725,31 @@ void Registry::SetBareNumbersAreDimensionless(bool dimensionless)
 {
   if (m_bareNumbersAreDimensionless != dimensionless) {
     //Anything already translated used the old setting.
-    for (size_t mod=0; mod<m_modules.size(); mod++) {
-      m_modules[mod].DiscardSBML();
-    }
+    DiscardSBML();
   }
   m_bareNumbersAreDimensionless = dimensionless;
+}
+
+void Registry::DiscardSBML()
+{
+  for (size_t mod=0; mod<m_modules.size(); mod++) {
+    m_modules[mod].DiscardSBML();
+  }
+}
+
+// Something is about to change a module or function that is already complete.  The hierarchical SBML
+// must still say what it said before (annotations are added to it instead), and the plain SBML must be
+// made anew.  If the hierarchical version is the one we have, both are true.
+void Registry::PrepareForChange(bool changesMessages)
+{
+  for (size_t mod=0; mod<m_modules.size(); mod++) {
+    if (changesMessages) {
+      m_modules[mod].CompleteSBMLMessages();
+    }
+    if (m_modules[mod].GetModelIfCreated() != NULL) {
+      m_modules[mod].GetSBML(true);
+    }
+  }
 }
 
 bool Registry::GetBareNumbersAreDimensionless()

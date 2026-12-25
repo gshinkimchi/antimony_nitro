@@ -13,6 +13,9 @@ const NOWHERE: u32 = NONE - 1;
 
 impl Model {
     pub fn finish(&mut self) -> R<()> {
+        if self.unit_clash {
+            bail!();
+        }
         for x in &self.vars {
             if x.px == NONE && matches!(x.ty, Ty::Rxn | Ty::Int | Ty::Evt) {
                 bail!();
