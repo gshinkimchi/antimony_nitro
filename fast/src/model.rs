@@ -372,6 +372,8 @@ pub struct Ahead {
 pub struct Model {
     pub src: Text,
     pub n: usize,
+    /// Whether the text has other characters.
+    pub not_ascii: bool,
     pub extra: Vec<u8>,
     pub html: Vec<u8>,
     /// The notes for SBML, in several buffers.
@@ -445,6 +447,7 @@ impl Model {
             bail!();
         }
         let (other, cr) = self.src.set(text);
+        self.not_ascii = other;
         if other && std::str::from_utf8(text).is_err() {
             bail!();
         }

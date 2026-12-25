@@ -6,7 +6,7 @@ use crate::model::*;
 use crate::num::fmt_g;
 use crate::parse::Q_BIOL;
 use crate::sbml::{Info, Term};
-use crate::split;
+use crate::split::{self, Pieces};
 use crate::units::is_kind;
 use std::ops::Range;
 
@@ -17,6 +17,8 @@ struct Writer<'a> {
     indent: &'static str,
     /// Where the title that was written last is.
     title: Range<usize>,
+    /// What comes before `o`.
+    done: Pieces,
 }
 
 /// Writes some of the items of a section. Its title comes before the first line
@@ -34,12 +36,13 @@ struct Columns {
     line: usize,
 }
 
-pub fn write(m: &Model, out: Vec<u8>) -> Vec<u8> {
+pub fn write(m: &Model, out: Vec<u8>) -> Pieces {
     // Antimony gives the model this name if it has none, and then no block.
     let indent = if m.b(m.id) == b"__main" { "" } else { "  " };
-    let mut w = Writer { m, o: out, indent, title: 0..0 };
+    let mut w = Writer { m, o: out, indent, title: 0..0, done: Pieces::default() };
     w.model();
-    w.o
+    w.done.push(w.o, 0..0);
+    w.done
 }
 
 /// How tightly an operation binds.
@@ -157,33 +160,34 @@ impl<'a> Writer<'a> {
                 for (n, write) in sections {
                     write(self, 0..n);
                 }
+                if self.o.get(start) == Some(&b'\n') {
+                    // The line above the first title.
+                    self.o.remove(start);
+                }
             }
             Some(parts) => {
                 let texts = split::each(m.n, parts.len(), |i| {
                     let (section, items) = parts[i].clone();
-                    let mut w = Writer { m, o: Vec::new(), indent: self.indent, title: 0..0 };
+                    let mut w = Writer { m, o: Vec::new(), indent: self.indent, title: 0..0, done: Pieces::default() };
                     sections[section].1(&mut w, items);
                     (section, w.o, w.title)
                 });
+                let first = self.o.len() == start;
+                self.done.push(std::mem::take(&mut self.o), 0..0);
+                let mut texts = texts.into_iter().filter(|t| !t.1.is_empty()).peekable();
+                if let Some((_, text, _)) = texts.peek_mut().filter(|t| first && t.1[0] == b'\n') {
+                    text.remove(0);
+                }
                 let mut titled = usize::MAX;
                 for (section, text, title) in texts {
-                    if title.is_empty() {
-                        put!(self, text);
-                        continue;
-                    }
                     // Only the first in a section stays.
-                    put!(self, text[..title.start]);
-                    if titled != section {
-                        put!(self, text[title.clone()]);
+                    let again = titled == section;
+                    if !title.is_empty() {
+                        titled = section;
                     }
-                    put!(self, text[title.end..]);
-                    titled = section;
+                    self.done.push(text, if again { title } else { 0..0 });
                 }
             }
-        }
-        if self.o.get(start) == Some(&b'\n') {
-            // The line above the first title.
-            self.o.remove(start);
         }
         if self.indent.is_empty() {
             return;

@@ -30,8 +30,8 @@ extern "C" {
   bool antimony_fast_load(antimony_fast_model* model, const char* text, size_t length, bool sbml);
   const char* antimony_fast_text(const antimony_fast_model* model, size_t* length);
   const char* antimony_fast_name(const antimony_fast_model* model);
-  char* antimony_fast_sbml(const antimony_fast_model* model, const char* header, size_t length);
-  char* antimony_fast_antimony(const antimony_fast_model* model, const char* header, size_t length);
+  char* antimony_fast_sbml(const antimony_fast_model* model, const char* header, size_t length, char* (*place)(size_t));
+  char* antimony_fast_antimony(const antimony_fast_model* model, const char* header, size_t length, char* (*place)(size_t));
 }
 
 FastPath::FastPath()
@@ -113,20 +113,20 @@ bool FastPath::Has(const char* moduleName) const
   return m_current != 0 && (moduleName == NULL || strcmp(moduleName, antimony_fast_name(m_model)) == 0);
 }
 
-char* FastPath::GetSBML(const char* moduleName)
+char* FastPath::GetSBML(const char* moduleName, Place place)
 {
   if (!Has(moduleName) || m_sbml) return NULL;
   if (g_registry.GetWriteTimestampToSBML() || !g_registry.GetWriteNameToSBML()) return NULL;
   static const string header = string("<!-- Created by libAntimony version ") + LIBANTIMONY_VERSION_STRING
     + " with libSBML version " + libsbml::getLibSBMLDottedVersion() + ". -->";
-  return antimony_fast_sbml(m_model, header.data(), header.size());
+  return antimony_fast_sbml(m_model, header.data(), header.size(), place);
 }
 
-char* FastPath::GetAntimony(const char* moduleName)
+char* FastPath::GetAntimony(const char* moduleName, Place place)
 {
   if (!Has(moduleName) || !m_sbml) return NULL;
   static const string header = "// Created by libAntimony " LIBANTIMONY_VERSION_STRING "\n";
-  return antimony_fast_antimony(m_model, header.data(), header.size());
+  return antimony_fast_antimony(m_model, header.data(), header.size(), place);
 }
 
 FastPath::Source FastPath::Current() const
@@ -194,10 +194,20 @@ long FastPath::LoadFile(const char*) { return 0; }
 long FastPath::LoadSBMLString(const char*) { return 0; }
 long FastPath::LoadSBMLFile(const char*) { return 0; }
 const char* FastPath::GetMainModuleName() { return NULL; }
-char* FastPath::GetSBML(const char*) { return NULL; }
-char* FastPath::GetAntimony(const char*) { return NULL; }
+char* FastPath::GetSBML(const char*, Place) { return NULL; }
+char* FastPath::GetAntimony(const char*, Place) { return NULL; }
 void FastPath::BuildModules() {}
 bool FastPath::RevertTo(long) { return false; }
 void FastPath::Clear() {}
 
 #endif
+
+bool placeSBMLString(const char* moduleName, FastPath::Place place)
+{
+  return g_fastpath.GetSBML(moduleName, place) != NULL;
+}
+
+bool placeAntimonyString(const char* moduleName, FastPath::Place place)
+{
+  return g_fastpath.GetAntimony(moduleName, place) != NULL;
+}

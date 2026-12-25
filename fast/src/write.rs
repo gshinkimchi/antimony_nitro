@@ -5,7 +5,7 @@ use crate::model::*;
 use crate::notes::escape;
 use crate::num::fmt_g;
 use crate::parse::Q_BIOL;
-use crate::split;
+use crate::split::{self, Pieces};
 use std::ops::Range;
 
 const MODEL_QUALIFIERS: [&str; 5] = ["is", "isDescribedBy", "isDerivedFrom", "isInstanceOf", "hasInstance"];
@@ -27,6 +27,8 @@ const TAGS: [&[u8]; 47] = [
 struct Writer<'a> {
     m: &'a Model,
     o: Vec<u8>,
+    /// What comes before `o`.
+    done: Pieces,
 }
 
 macro_rules! put {
@@ -46,10 +48,11 @@ fn yes(b: bool) -> &'static str {
 type Section<'a> = fn(&mut Writer<'a>, Range<usize>) -> R<()>;
 
 /// Writes the model. `header` names the versions of the libraries.
-pub fn write(m: &Model, header: &[u8], o: Vec<u8>) -> R<Vec<u8>> {
-    let mut w = Writer { m, o };
+pub fn write(m: &Model, header: &[u8], o: Vec<u8>) -> R<Pieces> {
+    let mut w = Writer { m, o, done: Pieces::default() };
     w.document(header)?;
-    Ok(w.o)
+    w.done.push(w.o, 0..0);
+    Ok(w.done)
 }
 
 impl<'a> Writer<'a> {
@@ -111,11 +114,13 @@ impl<'a> Writer<'a> {
             Some(parts) => {
                 let texts = split::each(m.n, parts.len(), |i| {
                     let (section, items) = parts[i].clone();
-                    let mut w = Writer { m, o: Vec::new() };
+                    let mut w = Writer { m, o: Vec::new(), done: Pieces::default() };
                     sections[section].1(&mut w, items).map(|_| w.o)
                 });
-                for t in texts {
-                    put!(self, t?);
+                let texts = texts.into_iter().collect::<R<Vec<_>>>()?;
+                if texts.iter().any(|t| !t.is_empty()) {
+                    self.done.push(std::mem::take(&mut self.o), 0..0);
+                    texts.into_iter().for_each(|t| self.done.push(t, 0..0));
                 }
             }
         }

@@ -12,6 +12,7 @@ use crate::bail;
 use crate::lex::*;
 use crate::model::*;
 use crate::sbml::*;
+use std::mem::MaybeUninit;
 use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -65,6 +66,67 @@ pub fn each<T: Send>(size: usize, n: usize, work: impl Fn(usize) -> T + Sync) ->
     });
     done.sort_unstable_by_key(|d| d.0);
     done.into_iter().map(|d| d.1).collect()
+}
+
+/// A text in the pieces that the cores wrote, each with a range to leave out.
+#[derive(Default)]
+pub struct Pieces(Vec<(Vec<u8>, Range<usize>)>);
+
+impl Pieces {
+    pub fn push(&mut self, text: Vec<u8>, hide: Range<usize>) {
+        self.0.push((text, hide));
+    }
+
+    pub fn size(&self) -> usize {
+        self.0.iter().map(|(text, hide)| text.len() - hide.len()).sum()
+    }
+
+    /// Fills `place`, which has the right size. Gives whether all is ASCII.
+    pub fn copy_to(&self, place: &mut [MaybeUninit<u8>]) -> bool {
+        let size = place.len();
+        let mut rest = place;
+        let mut jobs = Vec::new();
+        for (text, hide) in &self.0 {
+            for from in [&text[..hide.start], &text[hide.end..]] {
+                let (to, more) = rest.split_at_mut(from.len());
+                jobs.push(Mutex::new((from, to)));
+                rest = more;
+            }
+        }
+        let copy = |i: usize| {
+            let (from, to) = &mut *jobs[i].lock().unwrap();
+            let mut all = 0;
+            // Each piece is looked at while it is in the cache.
+            for (from, to) in from.chunks(4096).zip(to.chunks_mut(4096)) {
+                // SAFETY: a `u8` is also a `MaybeUninit<u8>`.
+                to.copy_from_slice(unsafe { &*(from as *const [u8] as *const [MaybeUninit<u8>]) });
+                all |= from.iter().fold(0, |a, c| a | c);
+            }
+            all < 128
+        };
+        if size < 4 << 20 {
+            // To start threads takes longer.
+            (0..jobs.len()).map(copy).fold(true, |a, b| a & b)
+        } else {
+            each(size, jobs.len(), copy).into_iter().all(|a| a)
+        }
+    }
+
+    /// The text, with a zero after it.
+    pub fn join(mut self) -> Vec<u8> {
+        if self.0.len() == 1 && self.0[0].1.is_empty() {
+            let mut text = self.0.pop().unwrap().0;
+            text.push(0);
+            return text;
+        }
+        let size = self.size();
+        let mut text = Vec::with_capacity(size + 1);
+        self.copy_to(&mut text.spare_capacity_mut()[..size]);
+        // SAFETY: all of it was filled.
+        unsafe { text.set_len(size) };
+        text.push(0);
+        text
+    }
 }
 
 /// Parts of a text in which other cores find the tokens.
