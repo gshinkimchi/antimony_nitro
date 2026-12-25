@@ -159,7 +159,7 @@ impl<'a> Writer<'a> {
                 }
             }
             Some(parts) => {
-                let texts = split::each(parts.len(), |i| {
+                let texts = split::each(m.n, parts.len(), |i| {
                     let (section, items) = parts[i].clone();
                     let mut w = Writer { m, o: Vec::new(), indent: self.indent, title: 0..0 };
                     sections[section].1(&mut w, items);

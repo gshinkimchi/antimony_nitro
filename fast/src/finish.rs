@@ -450,7 +450,7 @@ impl Model {
         };
         let written = match split::ranges(self.n, groups.len()) {
             None => vec![write(&groups)],
-            Some(parts) => split::each(parts.len(), |i| write(&groups[parts[i].clone()])),
+            Some(parts) => split::each(self.n, parts.len(), |i| write(&groups[parts[i].clone()])),
         };
         let mut groups = groups.iter();
         for part in written {
