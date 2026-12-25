@@ -108,7 +108,7 @@ impl Model {
                     bail!();
                 }
                 let mut s = Str { off: from as u32, len: (i - from) as u32 };
-                if self.b(s).windows(3).any(|w| w == b"]]>") {
+                if self.b(s).contains(&b']') && self.b(s).windows(3).any(|w| w == b"]]>") {
                     bail!();
                 }
                 if odd {

@@ -396,8 +396,7 @@ impl Model {
             bail!();
         }
         if !self.x.empty {
-            let name = self.b(name).to_vec();
-            self.end_of(&name)?;
+            self.end_at(name)?;
         }
         if op == N_LOG || op == N_ROOT {
             return self.log_or_root(op, depth);

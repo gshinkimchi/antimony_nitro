@@ -24,6 +24,9 @@ fn main() {
     } else {
         (Model::load, |m, o| m.sbml(HEADER, o))
     };
+    if let Ok(n) = std::env::var("SPLIT") {
+        antimony_fast::split::PART.store(n.parse().unwrap(), std::sync::atomic::Ordering::Relaxed);
+    }
     let mut m = Model::default();
     match args.first().map(|s| &s[..]) {
         Some("--print") => {

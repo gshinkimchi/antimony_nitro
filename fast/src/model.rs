@@ -16,7 +16,7 @@ macro_rules! bail {
 }
 
 pub const NONE: u32 = u32::MAX;
-const EXTRA: u32 = 1 << 31;
+pub const EXTRA: u32 = 1 << 31;
 
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Str {
@@ -286,9 +286,56 @@ pub struct UnitDef {
     pub el: Vec<Elem>,
 }
 
+/// The text of a model, which the workers of `split` look at too.
+pub struct Text {
+    at: *const u8,
+    n: usize,
+    /// Empty if another `Text` owns it.
+    own: Vec<u8>,
+}
+
+// SAFETY: nothing writes to the text while it is shared.
+unsafe impl Send for Text {}
+unsafe impl Sync for Text {}
+
+impl Default for Text {
+    fn default() -> Text {
+        Text { at: std::ptr::NonNull::dangling().as_ptr(), n: 0, own: Vec::new() }
+    }
+}
+
+impl std::ops::Deref for Text {
+    type Target = [u8];
+
+    #[inline(always)]
+    fn deref(&self) -> &[u8] {
+        // SAFETY: `at` and `n` are those of `own`, or of the owner that
+        // whoever called `share` keeps alive.
+        unsafe { std::slice::from_raw_parts(self.at, self.n) }
+    }
+}
+
+impl Text {
+    /// Takes a copy of `text`, followed by zeros.
+    fn set(&mut self, text: &[u8]) {
+        self.own.clear();
+        self.own.reserve(text.len() + 64);
+        self.own.extend_from_slice(text);
+        self.own.extend_from_slice(&[0; 64]);
+        self.at = self.own.as_ptr();
+        self.n = self.own.len();
+    }
+
+    /// # Safety
+    /// The result must not be used once this one is changed or dropped.
+    pub unsafe fn share(&self) -> Text {
+        Text { at: self.at, n: self.n, own: Vec::new() }
+    }
+}
+
 #[derive(Default)]
 pub struct Model {
-    pub src: Vec<u8>,
+    pub src: Text,
     pub n: usize,
     pub extra: Vec<u8>,
     pub html: Vec<u8>,
@@ -348,15 +395,14 @@ pub struct Model {
     pub sb: crate::sbml::Sbml,
     pub scratch: Vec<u8>,
     pub md: Vec<u8>,
+    /// Workers of `split`, kept for their buffers.
+    pub pool: Vec<Model>,
 }
 
 impl Model {
     /// Empties the model but keeps its buffers.
     pub fn reset(&mut self, text: &[u8]) {
-        self.src.clear();
-        self.src.reserve(text.len() + 64);
-        self.src.extend_from_slice(text);
-        self.src.extend_from_slice(&[0; 64]);
+        self.src.set(text);
         self.n = text.len();
         self.extra.clear();
         self.html.clear();
@@ -406,7 +452,7 @@ impl Model {
     #[inline(always)]
     pub fn b(&self, s: Str) -> &[u8] {
         let o = (s.off & !EXTRA) as usize;
-        let from = if s.off & EXTRA != 0 { &self.extra } else { &self.src };
+        let from: &[u8] = if s.off & EXTRA != 0 { &self.extra } else { &self.src };
         &from[o..o + s.len as usize]
     }
 
@@ -429,7 +475,14 @@ impl Model {
 
     /// The symbol for a name, added if it is new.
     pub fn intern(&mut self, name: Str) -> u32 {
-        let hash = hash(self.b(name));
+        // The kind is found out only if the name is new.
+        self.intern_known(Sym { name, hash: hash(self.b(name)), kind: 0, arg: 0, qual: 0xff, var: NONE })
+    }
+
+    /// The same for a symbol of another model, whose hash and kind are known.
+    #[inline(always)]
+    pub fn intern_known(&mut self, new: Sym) -> u32 {
+        let Sym { name, hash, .. } = new;
         let mut mask = self.table.len() - 1;
         let mut i = hash as usize & mask;
         loop {
@@ -438,7 +491,7 @@ impl Model {
                 break;
             }
             let s = &self.syms[e as usize - 1];
-            if s.hash == hash && s.name.len == name.len && self.b(s.name) == self.b(name) {
+            if s.hash == hash && same(self.b(s.name), self.b(name)) {
                 return e - 1;
             }
             i = (i + 1) & mask;
@@ -459,8 +512,11 @@ impl Model {
                 i = (i + 1) & mask;
             }
         }
-        let (kind, arg) = crate::lex::classify(self.b(name));
-        self.syms.push(Sym { name, hash, kind, arg, qual: 0xff, var: NONE });
+        let mut new = new;
+        if new.kind == 0 {
+            (new.kind, new.arg) = crate::lex::classify(self.b(name));
+        }
+        self.syms.push(new);
         self.table[i] = self.syms.len() as u32;
         self.syms.len() as u32 - 1
     }
@@ -478,8 +534,34 @@ impl Model {
     }
 }
 
+/// `a == b` without a call, for the short texts that are compared all the time.
 #[inline(always)]
-fn hash(b: &[u8]) -> u32 {
+pub fn same(a: &[u8], b: &[u8]) -> bool {
+    let n = a.len();
+    if n != b.len() {
+        return false;
+    }
+    if n < 8 {
+        return a.iter().zip(b).all(|(x, y)| x == y);
+    }
+    let word = |t: &[u8], i: usize| u64::from_le_bytes(t[i..i + 8].try_into().unwrap());
+    let mut i = 0;
+    while i + 8 < n {
+        if word(a, i) != word(b, i) {
+            return false;
+        }
+        i += 8;
+    }
+    word(a, n - 8) == word(b, n - 8)
+}
+
+#[inline(always)]
+pub fn hash(b: &[u8]) -> u32 {
+    (hash64(b) >> 32) as u32
+}
+
+#[inline(always)]
+pub fn hash64(b: &[u8]) -> u64 {
     let mut h = b.len() as u64;
     let mut c = b.chunks_exact(8);
     for w in &mut c {
@@ -491,6 +573,5 @@ fn hash(b: &[u8]) -> u32 {
     for (i, x) in r.iter().enumerate() {
         w |= (*x as u64) << (8 * i);
     }
-    h = (h ^ w).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    (h >> 32) as u32
+    (h ^ w).wrapping_mul(0x9e37_79b9_7f4a_7c15)
 }

@@ -1,0 +1,312 @@
+//! Reads the long lists of a large SBML file on several cores.
+//!
+//! A list is cut where one of its items begins. Each part is read by a worker,
+//! a `Model` that starts with what is known before the list, and `join` adds
+//! what the workers found in the order of the file. So the result is the same
+//! as without them. From the first part on that a worker cannot read, such as
+//! one that needs a function of another part, the list is read the usual way.
+
+use crate::bail;
+use crate::lex::*;
+use crate::model::*;
+use crate::sbml::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// Less than this is not worth a thread. Tests set it lower.
+pub static PART: AtomicUsize = AtomicUsize::new(48 << 10);
+
+fn part() -> usize {
+    PART.load(Ordering::Relaxed)
+}
+
+impl Model {
+    /// Reads as many items of the list number `at`, whose start tag was read
+    /// last, as it can. The caller goes on from there. False if it read none.
+    pub fn read_split(&mut self, at: usize) -> R<bool> {
+        if self.n - self.pos < 2 * part() {
+            return Ok(false);
+        }
+        let starts = self.parts(at);
+        if starts.len() < 2 {
+            return Ok(false);
+        }
+        let mut pool = std::mem::take(&mut self.pool);
+        if pool.len() < starts.len() {
+            pool.resize_with(starts.len(), Model::default);
+        }
+        let main = &*self;
+        let work = |i: usize, w: &mut Model| {
+            w.fork(main, starts[i]);
+            w.read_part(at, starts.get(i + 1).copied()).is_ok()
+        };
+        let good = std::thread::scope(|s| {
+            let mut workers = pool[..starts.len()].iter_mut().enumerate();
+            let first = workers.next().unwrap().1;
+            let threads: Vec<_> =
+                workers.map(|(i, w)| std::thread::Builder::new().spawn_scoped(s, move || work(i, w))).collect();
+            let mut good = vec![work(0, first)];
+            good.extend(threads.into_iter().map(|t| t.is_ok_and(|t| t.join().unwrap_or(false))));
+            good.iter().take_while(|g| **g).count()
+        });
+        // What `join` has added stays, so there is no other way if it fails.
+        let joined = self.join(&pool[..good]);
+        for w in &mut pool {
+            // It must not outlive the text.
+            w.src = Text::default();
+        }
+        self.pool = pool;
+        joined.map(|_| good > 0)
+    }
+
+    /// Where the parts of the list begin.
+    fn parts(&self, at: usize) -> Vec<usize> {
+        let mut starts = Vec::new();
+        let src = &self.src[..self.n];
+        let first = match src[self.pos..].iter().position(|c| !matches!(c, b' ' | b'\n' | b'\t')) {
+            Some(i) => self.pos + i,
+            None => return starts,
+        };
+        let line = match src[self.pos..first].iter().rposition(|c| *c == b'\n') {
+            Some(i) => self.pos + i + 1,
+            None => return starts,
+        };
+        let indent = &src[line..first];
+        let (mut lo, mut hi) = (first, self.n);
+        while hi - lo > part() / 2 {
+            let mid = lo + (hi - lo) / 2;
+            match item_after(src, mid, indent, at) {
+                Some(_) => lo = mid,
+                None => hi = mid,
+            }
+        }
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let count = ((hi - first) / part()).min(cores).min(16);
+        if count < 2 {
+            return starts;
+        }
+        starts.push(first);
+        for i in 1..count {
+            if let Some(p) = item_after(src, first + (hi - first) / count * i, indent, at) {
+                if p > starts[starts.len() - 1] {
+                    starts.push(p);
+                }
+            }
+        }
+        starts
+    }
+
+    /// Makes this a worker that goes on from `main` at `pos`.
+    fn fork(&mut self, main: &Model, pos: usize) {
+        // SAFETY: `read_split` takes it away again before it returns.
+        self.src = unsafe { main.src.share() };
+        self.n = main.n;
+        self.pos = pos;
+        self.extra.clone_from(&main.extra);
+        self.html.clear();
+        // Notes that start at 0 are none.
+        self.html.push(b' ');
+        self.table.clone_from(&main.table);
+        self.syms.clone_from(&main.syms);
+        // Only the bodies of functions are looked at again.
+        self.nodes.clear();
+        if !main.sb.lambdas.is_empty() {
+            self.nodes.extend_from_slice(&main.nodes);
+        }
+        self.res.clear();
+        self.hists.clear();
+        self.x.ns.clone_from(&main.x.ns);
+        self.sb.fork(&main.sb);
+    }
+
+    fn read_part(&mut self, at: usize, end: Option<usize>) -> R<()> {
+        let end = match end {
+            Some(e) => e,
+            None => {
+                while self.child()? {
+                    self.item(at)?;
+                }
+                return Ok(());
+            }
+        };
+        while self.pos != end {
+            if !self.child()? || self.x.name.off as usize > end {
+                bail!();
+            }
+            self.item(at)?;
+            self.space();
+        }
+        Ok(())
+    }
+
+    fn join(&mut self, workers: &[Model]) -> R<()> {
+        let n = self.syms.len();
+        let before: Vec<u8> = self.syms.iter().map(|s| s.qual).collect();
+        let extra = self.extra.len() as u32;
+        let nodes = if self.sb.lambdas.is_empty() { 0 } else { self.nodes.len() as u32 };
+        let bvars = self.sb.bvars.len();
+        let lambdas = self.sb.lambdas.len();
+        let mut syms: Vec<u32> = Vec::new();
+        for w in workers {
+            let lambda = (self.sb.lambdas.len() - lambdas) as u32;
+            let mut shift = Shift {
+                n: n as u32,
+                syms: &[],
+                extra,
+                by: self.extra.len() as u32 - extra,
+                html: self.html.len() as u32 - 1,
+                nodes,
+                node: self.nodes.len() as u32 - nodes,
+                res: self.res.len() as u32,
+                info: self.sb.infos.len() as u32,
+                term: self.sb.terms.len() as u32,
+            };
+            self.extra.extend_from_slice(&w.extra[extra as usize..]);
+            self.html.extend_from_slice(&w.html[1..]);
+            for (i, s) in w.syms[..n].iter().enumerate() {
+                if s.qual != before[i] {
+                    let x = &mut self.syms[i];
+                    if x.qual != before[i] {
+                        bail!();
+                    }
+                    x.qual = s.qual;
+                    x.var = if s.qual == D_FUNC { s.var + lambda } else { s.var };
+                }
+            }
+            syms.clear();
+            for s in &w.syms[n..] {
+                let known = self.syms.len();
+                let i = self.intern_known(Sym { name: shift.text(s.name), qual: 0xff, var: NONE, ..*s });
+                let x = &mut self.syms[i as usize];
+                if s.qual != 0xff {
+                    if x.qual != 0xff || (s.qual == D_LOCAL && i as usize != known) {
+                        bail!();
+                    }
+                    x.qual = s.qual;
+                    x.var = if s.qual == D_FUNC { s.var + lambda } else { s.var };
+                }
+                syms.push(i);
+            }
+            shift.syms = &syms;
+            self.nodes.extend(w.nodes[nodes as usize..].iter().map(|x| shift.node(*x)));
+            self.res.extend(w.res.iter().map(|x| shift.text(*x)));
+            self.sb.join(&w.sb, &shift, bvars, lambdas)?;
+        }
+        if let Some(w) = workers.last() {
+            self.pos = w.pos;
+        }
+        Ok(())
+    }
+}
+
+/// What to add to the indices of a worker.
+pub struct Shift<'a> {
+    /// The symbols of the worker from `n` on.
+    n: u32,
+    syms: &'a [u32],
+    /// Text in `Model::extra` from `extra` on moves by `by`.
+    extra: u32,
+    by: u32,
+    html: u32,
+    /// Nodes from `nodes` on move by `node`.
+    nodes: u32,
+    node: u32,
+    res: u32,
+    pub info: u32,
+    pub term: u32,
+}
+
+impl Shift<'_> {
+    #[inline(always)]
+    pub fn sym(&self, s: u32) -> u32 {
+        if s < self.n || s == NONE {
+            s
+        } else {
+            self.syms[(s - self.n) as usize]
+        }
+    }
+
+    #[inline(always)]
+    pub fn text(&self, s: Str) -> Str {
+        let moves = s.off & EXTRA != 0 && s.off & !EXTRA >= self.extra;
+        Str { off: s.off + if moves { self.by } else { 0 }, len: s.len }
+    }
+
+    #[inline(always)]
+    pub fn root(&self, n: u32) -> u32 {
+        if n == NONE || n < self.nodes {
+            n
+        } else {
+            n + self.node
+        }
+    }
+
+    #[inline(always)]
+    fn node(&self, mut x: Node) -> Node {
+        match x.op {
+            N_NAME => x.a = self.sym(x.a),
+            N_INT | N_REAL => x.a = self.text(Str { off: x.a, len: x.b }).off,
+            _ if x.n > 0 => {
+                x.a = self.root(x.a);
+                x.b = self.root(x.b);
+            }
+            _ => {}
+        }
+        x.next = self.root(x.next);
+        x
+    }
+
+    pub fn obj(&self, o: Obj) -> Obj {
+        Obj {
+            id: self.sym(o.id),
+            meta: self.text(o.meta),
+            name: self.text(o.name),
+            sbo: o.sbo,
+            info: if o.info == NONE { NONE } else { o.info + self.info },
+        }
+    }
+
+    pub fn info(&self, i: Info) -> Info {
+        let html = Str { off: if i.html.off == 0 { 0 } else { i.html.off + self.html }, len: i.html.len };
+        Info { t0: i.t0 + self.term, t1: i.t1 + self.term, html }
+    }
+
+    pub fn term(&self, t: Term) -> Term {
+        Term { qual: t.qual, r0: t.r0 + self.res, r1: t.r1 + self.res }
+    }
+
+    pub fn num(&self, n: Num) -> Num {
+        Num { s: self.text(n.s), ..n }
+    }
+
+    pub fn quantity(&self, q: Quantity) -> Quantity {
+        Quantity { o: self.obj(q.o), size: self.num(q.size), units: self.sym(q.units), ..q }
+    }
+
+    pub fn rule(&self, r: Rule) -> Rule {
+        Rule { sym: self.sym(r.sym), root: self.root(r.root), rate: r.rate }
+    }
+}
+
+/// The first item of the list number `at` that begins a line after `from`, as
+/// far as the indentation tells.
+fn item_after(src: &[u8], from: usize, indent: &[u8], at: usize) -> Option<usize> {
+    let mut i = from;
+    loop {
+        i += src[i..].iter().position(|c| *c == b'\n')? + 1;
+        let line = &src[i..];
+        if line.starts_with(indent) && line.get(indent.len()) == Some(&b'<') {
+            let tag = &line[indent.len() + 1..];
+            if ITEMS[at].iter().any(|t| tag.starts_with(t) && tag.get(t.len()).is_some_and(|c| matches!(c, b' ' | b'\n' | b'\t' | b'>'))) {
+                return Some(i + indent.len());
+            }
+            if tag[0] != b'/' && tag[0] != b'!' {
+                return None;
+            }
+        } else {
+            let k = line.iter().take_while(|c| matches!(c, b' ' | b'\t')).count();
+            if k < indent.len() && (line[k..].starts_with(b"</listOf") || line[k..].starts_with(b"</fbc:listOf") || line[k..].starts_with(b"</model")) {
+                return None;
+            }
+        }
+    }
+}
