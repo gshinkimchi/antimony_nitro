@@ -375,3 +375,30 @@ TEST(AntimonyHierarchy, test_replaced_species_compartment)
   EXPECT_EQ(getSBMLString(NULL), sbml) << text;
   freeAll();
 }
+
+//libSBML crashed for submodels in a file that has a prefix for SBML itself.
+TEST(AntimonyHierarchy, test_prefix_for_sbml)
+{
+  const string model = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><S:sbml xmlns:S=\"http://www.sbml.org/sbml/level3/version1/core\" xmlns:comp=\"http://www.sbml.org/sbml/level3/version1/comp/version1\" "
+    "level=\"3\" version=\"1\" comp:required=\"true\"><S:model id=\"top\"><comp:listOfSubmodels><comp:submodel comp:id=\"A\" comp:modelRef=\"sub\"/></comp:listOfSubmodels></S:model>"
+    "<comp:listOfModelDefinitions><comp:modelDefinition id=\"sub\"><S:listOfParameters><S:parameter id=\"p\" value=\"3\" constant=\"true\"/></S:listOfParameters>"
+    "</comp:modelDefinition></comp:listOfModelDefinitions></S:sbml>";
+  string plain = model;
+  for (size_t at = plain.find("S:"); at != string::npos; at = plain.find("S:")) {
+    plain.erase(at, 2);
+  }
+  plain.replace(plain.find("xmlns:S="), 8, "xmlns=");
+  ASSERT_NE(loadSBMLString(plain.c_str()), -1) << getLastError();
+  const string text = getAntimonyString(NULL), sbml = getSBMLString(NULL), comp = getCompSBMLString(NULL);
+  ASSERT_NE(loadSBMLString(model.c_str()), -1) << getLastError();
+  EXPECT_EQ(getAntimonyString(NULL), text);
+  EXPECT_EQ(getSBMLString(NULL), sbml);
+  EXPECT_EQ(getCompSBMLString(NULL), comp);
+  string unreadable = model;  // Submodels as the default namespace.  libSBML cannot read their attributes then.
+  unreadable.replace(unreadable.find("xmlns:comp="), 11, "xmlns=");
+  for (size_t at = unreadable.find("comp:"); at != string::npos; at = unreadable.find("comp:")) {
+    unreadable.erase(at, 5);
+  }
+  EXPECT_EQ(loadSBMLString(unreadable.c_str()), -1);
+  freeAll();
+}
