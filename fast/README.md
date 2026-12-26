@@ -23,6 +23,8 @@ Both directions share `model.rs` (the model in memory), `num.rs` (numbers) and `
 
 Texts of more than about 100 KB are worked on by up to 6 threads, and those of more than 2 MB by up to 10. The threads end before each function returns. The result does not depend on their number. Smaller models use one core.
 
+Statements of Antimony depend on those before them, so one thread reads them in order. The other threads prepare what does not depend on the order: the tokens, the HTML of notes, and a summary of each simple statement such as `x = 1;` or `x identity "..."`. The parser uses such a summary only where a statement begins, and reads the tokens everywhere else. `cores_change_nothing` in `split.rs` tests that this gives the same as one core.
+
 ## What it does not accept
 
 Among others: more than one model in a file, submodels, layouts, `distrib` and conversion factors, and most SBML packages other than `fbc`. These still get the improvements that were made to the C++ code.

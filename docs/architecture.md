@@ -57,7 +57,7 @@ So the fork has a second implementation of that one job, in Rust, in `fast/`.
 
 **What it accepts decides the speed.** For the SBML files of BioModels, the Rust code needs a small part of the total time, and the few files that it declines need the rest. So accepting one more kind of file saves more than making the Rust code faster. [results.md](results.md) has the numbers.
 
-**Several cores.** `fast/src/split.rs` holds all of it. If the parts don't fit together, the text is read again on one core. The parts of a file are read by separate models and joined in the order of the file, so the result cannot depend on timing.
+**Several cores.** `fast/src/split.rs` holds all of it. If the parts don't fit together, the text is read again on one core. The parts of a file are read by separate models and joined in the order of the file, so the result cannot depend on timing. An Antimony text has to be parsed in order, so there the other cores only prepare the work: they find the tokens, recognize simple statements, and write the HTML of notes. The parser takes what is ready.
 
 **Where the bugs were decides where the modules are.** `sbml.rs` had changed most, had grown to 2,400 lines, and nearly every error that the random tests found came from two concerns inside it. Both are modules now:
 

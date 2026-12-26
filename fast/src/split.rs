@@ -134,9 +134,19 @@ impl Pieces {
 pub struct Feed {
     starts: Vec<usize>,
     next: AtomicUsize,
+    /// Whether all of the text has been parsed.
+    ended: AtomicBool,
     done: Vec<AtomicBool>,
     workers: Vec<Mutex<Model>>,
+    src: Text,
+    /// Notes in the parts so far that nobody has written yet, and the others:
+    /// where each begins in the text, and in which buffer it is.
+    notes: Mutex<Vec<Str>>,
+    written: Mutex<(Vec<Written>, Vec<Vec<u8>>)>,
 }
+
+/// A note in the text, and its HTML in one of several buffers.
+pub type Written = (Str, u32, Str);
 
 impl Feed {
     /// Does the next part. False if there is none left.
@@ -153,8 +163,32 @@ impl Feed {
             }
         }
         let _done = Done(&self.done[i]);
-        self.workers[i].lock().unwrap().read_tokens(&self.starts[i + 1..]);
+        let mut w = self.workers[i].lock().unwrap();
+        w.read_tokens(&self.starts[i + 1..]);
+        let notes = w.read_simple();
+        self.notes.lock().unwrap().extend(notes);
         true
+    }
+
+    /// Writes some of the notes, for `write_notes`. False if there are none.
+    fn write_notes(&self) -> bool {
+        let mut todo = self.notes.lock().unwrap();
+        let from = todo.len().saturating_sub(32);
+        let some = todo.split_off(from);
+        drop(todo);
+        let (mut html, mut list) = (Vec::with_capacity(some.len() * 160), Vec::with_capacity(some.len()));
+        for s in &some {
+            let from = html.len();
+            // What cannot be written is found again by who needs it.
+            if crate::notes::write(&[&self.src[s.off as usize..][..s.len as usize]], 4, &mut html).is_ok() {
+                list.push((*s, Str { off: from as u32, len: (html.len() - from) as u32 }));
+            }
+        }
+        let mut written = self.written.lock().unwrap();
+        let part = written.1.len() as u32;
+        written.0.extend(list.into_iter().map(|(s, html)| (s, part, html)));
+        written.1.push(html);
+        !some.is_empty()
     }
 }
 
@@ -185,12 +219,13 @@ pub fn ranges(size: usize, n: usize) -> Option<Vec<Range<usize>>> {
 }
 
 /// The parts of sections that have so many items each: section, first item,
-/// and the one after the last. None if a file of `size` bytes is too small.
-pub fn sections(size: usize, items: impl Iterator<Item = usize>) -> Option<Vec<(usize, Range<usize>)>> {
+/// and the one after the last. `some` is how many are worth a part of their
+/// own. None if a file of `size` bytes is too small.
+pub fn sections(size: usize, some: usize, items: impl Iterator<Item = usize>) -> Option<Vec<(usize, Range<usize>)>> {
     if !large(size) {
         return None;
     }
-    let some = (part() / 256).max(1);
+    let some = (part() * some / (48 << 10)).max(1);
     let mut parts = Vec::new();
     for (s, n) in items.enumerate() {
         let count = (n / some).clamp(1, 32);
@@ -253,23 +288,40 @@ impl Model {
             done: starts.iter().map(|_| AtomicBool::new(false)).collect(),
             starts,
             next: AtomicUsize::new(0),
+            ended: AtomicBool::new(false),
             workers: pool.into_iter().map(Mutex::new).collect(),
+            // SAFETY: as above, it ends before this function does.
+            src: unsafe { self.src.share() },
+            notes: Mutex::default(),
+            written: Mutex::default(),
         });
         self.ahead = Ahead { feed: Some(feed.clone()), then: Some(0), ..Ahead::default() };
+        let find = || {
+            while feed.work() {}
+            while !feed.ended.load(Ordering::Relaxed) && feed.write_notes() {}
+        };
         let parsed = std::thread::scope(|s| {
-            for _ in 1..team(self.n) {
-                // If there is no thread to be had, this one does the work.
-                let _ = std::thread::Builder::new().spawn_scoped(s, || while feed.work() {});
-            }
+            // If there is no thread to be had, this one does the work.
+            let threads: Vec<_> =
+                (1..team(self.n)).filter_map(|_| std::thread::Builder::new().spawn_scoped(s, find).ok()).collect();
             let parsed = self.parse();
             feed.next.store(usize::MAX / 2, Ordering::Relaxed);
+            feed.ended.store(true, Ordering::Relaxed);
+            // None may be left when a program unloads this library.
+            for t in threads {
+                t.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+            }
             parsed
         });
         self.ahead = Ahead::default();
-        for w in Arc::into_inner(feed).into_iter().flat_map(|f| f.workers) {
-            let mut w = w.into_inner().unwrap();
-            w.src = Text::default();
-            self.pool.push(w);
+        if let Some(feed) = Arc::into_inner(feed) {
+            for w in feed.workers {
+                let mut w = w.into_inner().unwrap();
+                w.src = Text::default();
+                self.pool.push(w);
+            }
+            (self.early_notes, self.written) = feed.written.into_inner().unwrap();
+            self.early_notes.sort_unstable_by_key(|n| n.0.off);
         }
         parsed
     }
@@ -293,14 +345,24 @@ impl Model {
         self.ahead.part.syms.clear();
         for s in &w.syms {
             let known = self.intern_known(*s);
-            self.ahead.part.syms.push(known);
+            self.ahead.part.syms.push((known, self.syms[known as usize].kind));
         }
         self.ahead.part.extra = extra;
         std::mem::swap(&mut self.ahead.part.tokens, &mut w.ahead.part.tokens);
+        std::mem::swap(&mut self.ahead.part.simple, &mut w.ahead.part.simple);
+        std::mem::swap(&mut self.ahead.part.texts, &mut w.ahead.part.texts);
+        self.ahead.part.now = 0;
         self.ahead.at = 0;
         self.ahead.end = w.pos;
         // A part that began inside of a text is skipped by the one before it.
         self.ahead.then = feed.starts.binary_search(&w.pos).ok().filter(|k| *k > i);
+    }
+
+    /// Says what the parser has found out about a name, also to the tokens that
+    /// were read before.
+    pub fn set_kind(&mut self, sym: u32, kind: u8) {
+        self.syms[sym as usize].kind = kind;
+        self.ahead.part.syms.iter_mut().filter(|s| s.0 == sym).for_each(|s| s.1 = kind);
     }
 
     /// Finds the tokens from `pos` on until one of the other parts begins.
@@ -322,6 +384,109 @@ impl Model {
             }
         }
         self.ahead.part.tokens = tokens;
+    }
+
+    /// Finds the simple statements among the tokens. Gives the texts that are
+    /// notes by themselves.
+    fn read_simple(&mut self) -> Vec<Str> {
+        let mut part = std::mem::take(&mut self.ahead.part);
+        part.simple.clear();
+        part.texts.clear();
+        let mut notes = Vec::new();
+        let ends = |t: &Tok| matches!(t.k, b';' | b'\n');
+        let mut i = 0;
+        while i < part.tokens.len() {
+            let t = &part.tokens[i..];
+            // How many tokens come before the one that ends it.
+            let found = match t {
+                [x, is, num, ..] if x.k == T_WORD && is.k == b'=' => {
+                    let neg = num.k == b'-';
+                    let n = 3 + neg as usize;
+                    match t.get(n - 1..=n) {
+                        Some([num, e]) if num.k == T_NUM && ends(e) => self
+                            .number_text(num.s)
+                            .ok()
+                            .map(|(op, s)| (n, What::Number(Node { op, neg, n: 0, a: s.off, b: s.len, next: NONE }))),
+                        _ => None,
+                    }
+                }
+                [x, dot, field, is, num, e, ..]
+                    if x.k == T_WORD
+                        && (dot.k, field.k, is.k, num.k) == (b'.', T_WORD, b'=', T_NUM)
+                        && ends(e)
+                        && self.is_sbo(field.v) =>
+                {
+                    self.sbo_number(num.s).ok().map(|n| (5, What::Sbo(n)))
+                }
+                [x, word, y, e, ..] if x.k == T_WORD && word.k == T_KW && ends(e) => match (word.v, y.k) {
+                    (K_IS, T_TEXT) => Some((3, What::Name)),
+                    (K_HAS, T_WORD) => Some((3, What::Unit)),
+                    _ => None,
+                },
+                [x, q, a, ..] if (x.k, q.k, a.k) == (T_WORD, T_WORD, T_TEXT) => {
+                    let from = part.texts.len();
+                    let mut n = 2;
+                    let mut plain = true;
+                    loop {
+                        plain &= t[n].s.off & EXTRA == 0;
+                        if t[n].s.len > 0 {
+                            part.texts.push(t[n].s);
+                        }
+                        n += 1;
+                        let line = matches!(t.get(n + 1), Some(b) if b.k == b'\n') as usize;
+                        match (t.get(n), t.get(n + 1 + line)) {
+                            (Some(a), Some(b)) if a.k == b',' && b.k == T_TEXT => n += 1 + line,
+                            _ => break,
+                        }
+                    }
+                    let count = part.texts.len() - from;
+                    if plain && t.get(n).is_some_and(ends) {
+                        if count == 1 && n == 3 && self.is_notes(q.v) {
+                            notes.push(a.s);
+                        }
+                        Some((n, What::Texts(from as u32, count as u32)))
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            };
+            if let Some((mut n, what)) = found {
+                // After a reaction the end of the line would mean something.
+                n += matches!(t.get(n + 1), Some(t) if t.k == b'\n') as usize;
+                part.simple.push(Simple { first: i as u32, end: (i + n) as u32, what });
+                i += n + 1;
+            } else {
+                i += t.iter().position(ends).map_or(t.len(), |n| n + 1);
+            }
+        }
+        self.ahead.part = part;
+        notes
+    }
+
+    /// What the statement says that the current token begins, if it is a simple
+    /// one. The current token is then the one after it.
+    pub fn take_simple(&mut self) -> Option<What> {
+        self.ahead.feed.as_ref()?;
+        let at = (self.ahead.at as u32).wrapping_sub(1);
+        let part = &mut self.ahead.part;
+        while part.simple.get(part.now)?.first < at {
+            part.now += 1;
+        }
+        let s = part.simple[part.now];
+        let word = |i: u32| part.syms[part.tokens[(s.first + i) as usize].v as usize].1 == T_WORD;
+        // The parser may know by now that a name is no longer free.
+        let free = match s.what {
+            What::Number(_) | What::Name => true,
+            What::Texts(..) => word(1),
+            What::Unit | What::Sbo(_) => word(2),
+        };
+        if s.first != at || !free {
+            return None;
+        }
+        self.ahead.at = s.end as usize + 1;
+        self.tk = part.tokens[s.end as usize];
+        Some(s.what)
     }
 
     /// Where the parts of the list begin.
@@ -590,5 +755,40 @@ fn item_after(src: &[u8], from: usize, indent: &[u8], at: usize) -> Option<usize
                 return None;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every two statements after each other give the same with and without
+    /// other cores, also where only the end of a line divides them.
+    #[test]
+    fn cores_change_nothing() {
+        let lines = [
+            "x = 1;", "x = -0.50;", "x = 1e-7", "x.sboTerm = SBO:0000252;", "x.sboTerm = 12", "x is \"X y\";",
+            "x is \"a \\\"b\\\"\"", "x has mole;", "x has x;", "x identity \"urn:a\",\n  \"urn:b\", \"\";", "x notes \"One *two*\";",
+            "x notes ```\nThree\n```", "x created \"2020-01-01T00:00:00Z\";", "J: A -> B;", "J: A -> B; x*A;", "A -> x;",
+            "x := 2*y;", "x' = 1;", "species x;", "x.charge = -2;", "x.formula is \"H2O\";", "x;", "m = 3;", "",
+        ];
+        let run = |text: &str, part: usize| {
+            PART.store(part, Ordering::Relaxed);
+            let mut m = Model::default();
+            m.load(text.as_bytes()).ok()?;
+            Some(m.sbml(b"", Vec::new()).ok()?.join())
+        };
+        let mut good = 0;
+        for a in lines {
+            for b in lines {
+                for end in ["\n", "\n\n", " "] {
+                    let text = format!("model m()\n  y = 1;\n  {a}{end}{b}\nend\n\nm model_entity_is \"urn:m\"\nm is \"M\"\n");
+                    let one = run(&text, usize::MAX / 2);
+                    assert!(one == run(&text, 8), "{text}");
+                    good += one.is_some() as usize;
+                }
+            }
+        }
+        assert!(good > 500, "{good}");
     }
 }

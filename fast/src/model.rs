@@ -15,7 +15,7 @@ macro_rules! bail {
     };
 }
 
-use crate::split::Feed;
+use crate::split::{Feed, Written};
 use std::sync::Arc;
 
 pub const NONE: u32 = u32::MAX;
@@ -350,9 +350,39 @@ impl Text {
 pub struct Lexed {
     pub tokens: Vec<Tok>,
     /// The symbols that its tokens name.
-    pub syms: Vec<u32>,
+    pub syms: Vec<(u32, u8)>,
     /// Where its texts begin in `Model::extra`.
     pub extra: u32,
+    /// What some of the tokens say, in their order, and the texts for it.
+    pub simple: Vec<Simple>,
+    pub texts: Vec<Str>,
+    /// The next of `simple`.
+    pub now: usize,
+}
+
+/// A whole statement of a simple kind. Its tokens are there as well, for when
+/// the parser is not where such a statement can be.
+#[derive(Clone, Copy)]
+pub struct Simple {
+    /// The numbers of its first token and of the last one that ends it.
+    pub first: u32,
+    pub end: u32,
+    pub what: What,
+}
+
+/// What it says about the variable that is its first token.
+#[derive(Clone, Copy)]
+pub enum What {
+    /// `x = 1`
+    Number(Node),
+    /// `x.sboTerm = 1`
+    Sbo(u32),
+    /// `x is "..."`
+    Name,
+    /// `x has u`
+    Unit,
+    /// `x q "...", "..."`: which of the texts, without empty ones.
+    Texts(u32, u32),
 }
 
 /// Tokens that other cores have found.
@@ -378,6 +408,8 @@ pub struct Model {
     pub html: Vec<u8>,
     /// The notes for SBML, in several buffers.
     pub written: Vec<Vec<u8>>,
+    /// Those that were written while the text was parsed, in its order.
+    pub early_notes: Vec<Written>,
     /// The name of the model, for C.
     pub c_name: Vec<u8>,
     pub pos: usize,
@@ -460,6 +492,7 @@ impl Model {
         self.extra.clear();
         self.html.clear();
         self.written.clear();
+        self.early_notes.clear();
         self.pos = 0;
         self.ntok = 0;
         self.depth = 0;

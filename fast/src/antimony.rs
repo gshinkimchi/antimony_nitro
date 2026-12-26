@@ -155,7 +155,7 @@ impl<'a> Writer<'a> {
             (0, Self::about_model),
             (vars, Self::notes),
         ];
-        match split::sections(m.n, sections.iter().map(|s| s.0)) {
+        match split::sections(m.n, 192, sections.iter().map(|s| s.0)) {
             None => {
                 for (n, write) in sections {
                     write(self, 0..n);

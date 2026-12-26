@@ -11,6 +11,12 @@ const Q_NOTES: u8 = 30;
 const Q_CREATED: u8 = 31;
 const Q_MODIFIED: u8 = 32;
 const Q_NONE: u8 = 40;
+// Not qualifiers, but what may come after `x.`
+const Q_SBO: u8 = 41;
+const Q_GPA: u8 = 42;
+const Q_SPECIES: u8 = 43;
+const Q_CHARGE: u8 = 44;
+const Q_FORMULA: u8 = 45;
 
 fn qualifier(w: &[u8]) -> u8 {
     match w {
@@ -35,6 +41,11 @@ fn qualifier(w: &[u8]) -> u8 {
         _ if w.eq_ignore_ascii_case(b"notes") => Q_NOTES,
         _ if w.eq_ignore_ascii_case(b"created") => Q_CREATED,
         _ if w.eq_ignore_ascii_case(b"modified") => Q_MODIFIED,
+        _ if w.eq_ignore_ascii_case(b"sboterm") => Q_SBO,
+        _ if w.eq_ignore_ascii_case(b"geneproductassociation") || w.eq_ignore_ascii_case(b"gpa") => Q_GPA,
+        _ if w.eq_ignore_ascii_case(b"associatedspecies") => Q_SPECIES,
+        _ if w.eq_ignore_ascii_case(b"charge") => Q_CHARGE,
+        _ if w.eq_ignore_ascii_case(b"formula") || w.eq_ignore_ascii_case(b"chemicalformula") => Q_FORMULA,
         _ => Q_NONE,
     }
 }
@@ -159,7 +170,7 @@ impl Model {
             bail!();
         }
         let id = self.tk.v;
-        self.syms[id as usize].kind = T_MOD;
+        self.set_kind(id, T_MOD);
         self.id = self.tk.s;
         self.next()?;
         if self.tk.k == b'(' {
@@ -289,9 +300,8 @@ impl Model {
             bail!();
         }
         // The name turns into a function before the word after `end` is read.
-        let s = &mut self.syms[sym as usize];
-        s.kind = T_UFUNC;
-        s.var = self.funcs.len() as u32;
+        self.set_kind(sym, T_UFUNC);
+        self.syms[sym as usize].var = self.funcs.len() as u32;
         self.funcs.push(Func { sym, args, body, disp: Str::default(), sbo: 0, ann: NONE });
         self.next()
     }
@@ -646,7 +656,66 @@ impl Model {
         }
     }
 
+    /// What `about_variable` does for a simple statement of `take_simple`.
+    /// `first` is the first of its tokens, and the current one ends it.
+    fn simple(&mut self, first: Tok, at: usize, what: What) -> R<()> {
+        let v = self.var(first.v);
+        let extra = self.ahead.part.extra;
+        let moved = |off: u32| if off & EXTRA != 0 { off + extra } else { off };
+        match what {
+            What::Number(mut n) => {
+                n.a = moved(n.a);
+                let (root, v0) = (self.nodes.len() as u32, self.fvars.len() as u32);
+                self.nodes.push(n);
+                let val = Str { off: n.a, len: n.b };
+                self.set_formula(v, Formula { root, kind: FK::Number, neg: n.neg, val, v0, v1: v0, ..EMPTY })
+            }
+            What::Sbo(n) => {
+                self.vars[v as usize].sbo = n;
+                Ok(())
+            }
+            What::Name => {
+                let end = self.tk;
+                self.tk = self.ahead.part.tokens[at + 2];
+                self.tk.s.off = moved(self.tk.s.off);
+                self.called(v)?;
+                self.tk = end;
+                Ok(())
+            }
+            What::Unit => {
+                let u = self.ahead.part.tokens[at + 2].v;
+                let u = self.var(self.ahead.part.syms[u as usize].0);
+                self.fvars.push(u);
+                self.set_type(u, Ty::Unit)?;
+                self.vars[v as usize].unit = u;
+                Ok(())
+            }
+            What::Texts(from, count) => {
+                let q = self.ahead.part.tokens[at + 1].v;
+                let q = self.qualifier(self.ahead.part.syms[q as usize].0);
+                let ann = self.annotated(self.vars[v as usize].ann);
+                self.vars[v as usize].ann = ann;
+                let r0 = self.res.len() as u32;
+                self.res.extend_from_slice(&self.ahead.part.texts[from as usize..][..count as usize]);
+                self.qualified(ann as usize, q, r0, count)
+            }
+        }
+    }
+
+    /// `x is "..."`, with the text as the current token.
+    fn called(&mut self, v: u32) -> R<()> {
+        let id = self.syms[self.vars[v as usize].sym as usize].name;
+        self.vars[v as usize].disp = self.display_name(self.tk.s, id, self.vars[v as usize].disp)?;
+        Ok(())
+    }
+
     fn about_variable(&mut self) -> R<()> {
+        if self.tk.k == T_WORD {
+            let (first, at) = (self.tk, self.ahead.at);
+            if let Some(what) = self.take_simple() {
+                return self.simple(first, at - 1, what);
+            }
+        }
         let old = self.vars.len();
         let plain = self.tk.k == T_WORD;
         let (v, placed) = self.var_maybe_in()?;
@@ -670,8 +739,7 @@ impl Model {
                 if self.tk.k != T_TEXT {
                     bail!();
                 }
-                let (s, id) = (self.tk.s, self.syms[self.vars[v as usize].sym as usize].name);
-                self.vars[v as usize].disp = self.display_name(s, id, self.vars[v as usize].disp)?;
+                self.called(v)?;
                 self.next()
             }
             _ if placed => {
@@ -701,23 +769,23 @@ impl Model {
                     self.rxns[r as usize].sbo = n;
                     return Ok(());
                 }
-                let formula = self.tk.k == T_KW && self.tk.v == K_FORMULA;
-                if self.tk.k != T_WORD && !formula {
-                    bail!();
-                }
-                let field = self.b(self.tk.s).to_ascii_lowercase();
+                let field = match self.tk.k {
+                    T_KW if self.tk.v == K_FORMULA => Q_FORMULA,
+                    T_WORD => self.qualifier(self.tk.v),
+                    _ => bail!(),
+                };
                 self.next()?;
-                match &field[..] {
-                    b"sboterm" => self.vars[v as usize].sbo = self.sbo_value()?,
-                    b"geneproductassociation" | b"gpa" => self.gene_association(v)?,
-                    b"associatedspecies" => {
+                match field {
+                    Q_SBO => self.vars[v as usize].sbo = self.sbo_value()?,
+                    Q_GPA => self.gene_association(v)?,
+                    Q_SPECIES => {
                         self.set_type(v, Ty::Gene)?;
                         if self.tk.k != b'=' || !self.setting(v)? {
                             bail!();
                         }
                     }
-                    b"charge" => self.chemistry(v, true)?,
-                    b"formula" | b"chemicalformula" => self.chemistry(v, false)?,
+                    Q_CHARGE => self.chemistry(v, true)?,
+                    Q_FORMULA => self.chemistry(v, false)?,
                     _ => bail!(),
                 }
                 Ok(())
@@ -740,13 +808,14 @@ impl Model {
         }
     }
 
+    /// `s` is the current token.
     fn display_name(&self, s: Str, id: Str, old: Str) -> R<Str> {
         let b = self.b(s);
         if b == self.b(id) {
             // Antimony ignores a name that repeats the id.
             return Ok(old);
         }
-        if b.iter().fold(false, |o, c| o | (*c < b' ')) {
+        if self.tk.v == 1 && b.iter().any(|c| *c < b' ') {
             bail!();
         }
         Ok(s)
@@ -760,7 +829,13 @@ impl Model {
         if self.tk.k != T_NUM {
             bail!();
         }
-        let b = self.b(self.tk.s);
+        let n = self.sbo_number(self.tk.s)?;
+        self.next()?;
+        Ok(n)
+    }
+
+    pub fn sbo_number(&self, s: Str) -> R<u32> {
+        let b = self.b(s);
         if b.len() > 9 || !b.iter().all(u8::is_ascii_digit) {
             bail!();
         }
@@ -768,7 +843,6 @@ impl Model {
         if n > 9_999_999 {
             bail!();
         }
-        self.next()?;
         Ok(n)
     }
 
@@ -1087,10 +1161,7 @@ impl Model {
     fn annotation(&mut self, ann: &mut u32) -> R<()> {
         let word = self.tk;
         self.next()?;
-        if *ann == NONE {
-            *ann = self.anns.len() as u32;
-            self.anns.push(Ann { model: (NONE, NONE), biol: (NONE, NONE), hist: NONE, part: 0, html: Str::default() });
-        }
+        *ann = self.annotated(*ann);
         let ann = *ann as usize;
         if self.tk.k == b'.' {
             self.next()?;
@@ -1106,11 +1177,7 @@ impl Model {
             self.next()?;
             return self.creator(ann, word.s, field, s);
         }
-        let mut q = self.syms[word.v as usize].qual;
-        if q == 0xff {
-            q = qualifier(self.b(word.s));
-            self.syms[word.v as usize].qual = q;
-        }
+        let q = self.qualifier(word.v);
         let r0 = self.res.len() as u32;
         loop {
             if self.tk.k != T_TEXT {
@@ -1128,7 +1195,20 @@ impl Model {
                 self.next()?;
             }
         }
-        let rn = self.res.len() as u32 - r0;
+        self.qualified(ann, q, r0, self.res.len() as u32 - r0)
+    }
+
+    /// The annotation `ann`, or a new one if it is NONE.
+    fn annotated(&mut self, ann: u32) -> u32 {
+        if ann != NONE {
+            return ann;
+        }
+        self.anns.push(Ann { model: (NONE, NONE), biol: (NONE, NONE), hist: NONE, part: 0, html: Str::default() });
+        self.anns.len() as u32 - 1
+    }
+
+    /// Adds the last `rn` resources, those from `r0` on, with a qualifier.
+    fn qualified(&mut self, ann: usize, q: u8, r0: u32, rn: u32) -> R<()> {
         match q {
             Q_NOTES => {
                 for i in r0..r0 + rn {
@@ -1152,7 +1232,7 @@ impl Model {
                     }
                 }
             }
-            Q_NONE => bail!(),
+            Q_NONE.. => bail!(),
             _ => {
                 if rn == 0 {
                     return Ok(());
@@ -1170,6 +1250,24 @@ impl Model {
             }
         }
         Ok(())
+    }
+
+    /// What a name says as a qualifier.
+    fn qualifier(&mut self, sym: u32) -> u8 {
+        let mut q = self.syms[sym as usize].qual;
+        if q == 0xff {
+            q = qualifier(self.sym_name(sym));
+            self.syms[sym as usize].qual = q;
+        }
+        q
+    }
+
+    pub fn is_sbo(&mut self, sym: u32) -> bool {
+        self.qualifier(sym) == Q_SBO
+    }
+
+    pub fn is_notes(&mut self, sym: u32) -> bool {
+        self.qualifier(sym) == Q_NOTES
     }
 
     fn history(&mut self, ann: usize) -> usize {
