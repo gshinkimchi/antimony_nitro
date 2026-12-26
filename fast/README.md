@@ -13,7 +13,7 @@ A panic in the crate counts as `bail!()`.
 
 | Step | Antimony to SBML | SBML to Antimony |
 |---|---|---|
-| Read | `lex.rs`, `parse.rs`, `formula.rs`, `fbc.rs` | `xml.rs`, `sbml.rs`, `mathml.rs`, `markdown.rs` |
+| Read | `lex.rs`, `parse.rs`, `formula.rs`, `fbc.rs` | `xml.rs`, `sbml.rs`, `names.rs` (what ids mean and become), `annotation.rs`, `mathml.rs`, `markdown.rs` |
 | Complete and check | `finish.rs`, `units.rs`, `notes.rs` | `check_sbml` in `sbml.rs`, `replay.rs` |
 | Write | `write.rs` | `antimony.rs` |
 

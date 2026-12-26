@@ -85,6 +85,9 @@ impl Model {
         let mut stack = [(Str::default(), false); 32];
         let mut depth = 0;
         let (mut tops, mut body) = (0, false);
+        // In Level 2 from Version 2 on, <html> must contain a <head> with a <title>,
+        // then a <body>, and nothing else.
+        let (mut page, mut kids, mut title, mut wrong) = (false, 0, false, false);
         loop {
             // Text up to the next tag.
             let from = self.pos;
@@ -119,6 +122,7 @@ impl Model {
                 }
                 h.text(self.b(s));
                 stack[depth - 1].1 = true;
+                wrong |= depth == 1;
             }
             if self.src[self.pos + 1] == b'/' {
                 if depth == 0 {
@@ -162,10 +166,16 @@ impl Model {
                 // libSBML wants these, in the namespace of XHTML.
                 tops += 1;
                 body |= matches!(name, b"body" | b"html");
-                if ns == usize::MAX || (tops > 1 && body) || !matches!(name, b"html" | b"body" | b"p" | b"div" | b"h1" | b"h2" | b"h3" | b"ul" | b"ol") {
+                page |= name == b"html";
+                if ns == usize::MAX || (tops > 1 && body) || !matches!(name, b"html" | b"body" | b"p" | b"div" | b"h1" | b"h2" | b"h3" | b"ul" | b"ol" | b"table") {
                     bail!();
                 }
             }
+            if depth == 1 {
+                wrong |= name != [&b"head"[..], b"body", b""][kids.min(2)];
+                kids += 1;
+            }
+            title |= depth == 2 && kids == 1 && name == b"title";
             for (i, a) in self.x.attrs.iter().enumerate() {
                 if i == ns {
                     continue;
@@ -190,7 +200,7 @@ impl Model {
                 depth += 1;
             }
         }
-        if tops == 0 {
+        if tops == 0 || (page && self.sb.level == 2 && self.sb.version > 1 && (wrong || kids != 2 || !title)) {
             bail!();
         }
         self.end_of(b"notes")?;
@@ -223,6 +233,13 @@ struct Converter<'a> {
     lists: u8,
     href: Vec<u8>,
     title: Vec<u8>,
+    table: bool,
+    /// In a cell or a caption.
+    cell: bool,
+    /// Where the rows of the table begin in `md`.
+    rows: usize,
+    /// The line below the cells of a header.
+    rule: Vec<u8>,
 }
 
 /// Lines are broken at the next space after this many characters, and at the
@@ -256,6 +273,10 @@ fn convert(html: &[u8], md: &mut Vec<u8>) -> R<()> {
         lists: 0,
         href: Vec::new(),
         title: Vec::new(),
+        table: false,
+        cell: false,
+        rows: 0,
+        rule: Vec::new(),
     };
     let mut i = 0;
     while i < html.len() {
@@ -320,6 +341,7 @@ impl<'a> Converter<'a> {
         }
         match ch {
             b'\n' => return,
+            b' ' | b'\t' if self.table && !self.cell => return,
             b'*' => self.put(b"\\*"),
             b'`' => self.put(b"\\`"),
             b'\\' => self.put(b"\\\\"),
@@ -328,7 +350,7 @@ impl<'a> Converter<'a> {
                 self.chars += 1;
             }
         }
-        if self.chars > SOFT && !self.list && self.tag != b"a" {
+        if self.chars > SOFT && !self.table && !self.list && self.tag != b"a" {
             if ch == b' ' {
                 self.md.push(b'\n');
                 self.chars = 0;
@@ -400,10 +422,13 @@ impl<'a> Converter<'a> {
                     for _ in 0..self.lists {
                         self.put(b"  ");
                     }
+                } else if self.table {
+                    self.put(b"<br>");
                 } else if !self.md.is_empty() {
                     self.put(b"  \n");
                 }
             }
+            b"li" | b"ol" | b"ul" if self.table => {}
             b"div" => {
                 if self.last != b'\n' {
                     self.put(b"\n");
@@ -468,6 +493,7 @@ impl<'a> Converter<'a> {
                 self.code = true;
                 if !self.pre {
                     self.put(b"`");
+                } else if self.list {
                 } else if t == b"code" {
                     self.put(b"\n");
                 } else {
@@ -475,8 +501,43 @@ impl<'a> Converter<'a> {
                 }
             }
             b"hr" => self.put(b"\n---\n"),
+            b"table" => {
+                // A table in a cell mixes the rows of both.
+                if self.table {
+                    bail!();
+                }
+                self.table = true;
+                self.put(b"\n");
+                self.rows = self.md.len();
+            }
+            b"tr" => self.put(b"\n"),
+            b"th" => {
+                if from > 0xffff {
+                    bail!();
+                }
+                self.cell = true;
+                // The first "align" in the tag, even if that is a "valign".
+                self.rule.extend_from_slice(match &self.attribute(&self.html[from..end], b"align")[..] {
+                    b"left" => b"| :- ",
+                    b"center" => b"| :-: ",
+                    b"right" => b"| -: ",
+                    _ => b"| - ",
+                });
+                self.put(b"| ");
+            }
+            b"td" => {
+                self.cell = true;
+                if self.last_but_one != b'|' {
+                    self.put(b"| ");
+                }
+            }
+            b"caption" => {
+                self.cell = true;
+                self.put(b"**");
+            }
             b"notes" | b"html" | b"body" | b"span" | b"sup" | b"sub" | b"small" | b"big" | b"tt" | b"font" | b"center"
-            | b"address" | b"dl" | b"dt" | b"dd" | b"abbr" | b"acronym" | b"q" | b"var" | b"kbd" | b"samp" => {}
+            | b"address" | b"dl" | b"dt" | b"dd" | b"abbr" | b"acronym" | b"q" | b"var" | b"kbd" | b"samp" | b"head" | b"meta" | b"title"
+            | b"thead" | b"tbody" | b"tfoot" => {}
             _ => bail!(),
         }
         Ok(())
@@ -514,6 +575,7 @@ impl<'a> Converter<'a> {
                     self.put(b"\n");
                 }
             }
+            b"li" | b"ol" | b"ul" if self.table => {}
             b"li" => {
                 if self.last != b'\n' {
                     self.put(b"\n");
@@ -543,7 +605,9 @@ impl<'a> Converter<'a> {
             }
             b"pre" => {
                 self.pre = false;
-                self.put(b"```\n");
+                if !self.list {
+                    self.put(b"```\n");
+                }
             }
             b"code" => {
                 self.code = false;
@@ -551,9 +615,80 @@ impl<'a> Converter<'a> {
                     self.put(b"`");
                 }
             }
+            b"title" => {
+                self.md.push(b'\n');
+                self.md.resize(self.md.len() + self.chars, b'=');
+                self.put(b"\n\n");
+            }
+            b"table" => {
+                self.table = false;
+                self.md.push(b'\n');
+                let t = grid(&self.md[self.rows..]);
+                self.md.truncate(self.rows);
+                self.see();
+                self.md.extend_from_slice(&t);
+                self.put(b"\n");
+            }
+            b"tr" => {
+                self.put(if self.last == b'|' { b"\n" } else { b"|" });
+                if !self.rule.is_empty() {
+                    if self.last != b'\n' {
+                        self.put(b"\n");
+                    }
+                    let mut rule = std::mem::take(&mut self.rule);
+                    rule.extend_from_slice(b"|\n");
+                    self.put(&rule);
+                }
+            }
+            b"th" | b"td" => self.cell = false,
+            b"caption" => {
+                self.cell = false;
+                self.put(b"**\n\n");
+                self.rows = self.md.len();
+            }
             _ => {}
         }
     }
+}
+
+/// `formatMarkdownTable`: a table with columns of one width, in bytes.
+fn grid(t: &[u8]) -> Vec<u8> {
+    let trim = |c: &'_ [u8]| -> std::ops::Range<usize> {
+        let from = c.iter().position(|b| *b != b' ').unwrap_or(c.len());
+        from..c.iter().rposition(|b| *b != b' ').map_or(from, |i| i + 1)
+    };
+    let row = |l: &'_ [u8]| -> Vec<Vec<u8>> {
+        l.split(|b| *b == b'|').filter(|c| !c.is_empty()).map(|c| c[trim(c)].to_vec()).collect()
+    };
+    let rows: Vec<Vec<Vec<u8>>> = t.split(|b| *b == b'\n').map(row).filter(|r| !r.is_empty()).collect();
+    let mut widths = vec![0; rows.iter().map(Vec::len).max().unwrap_or(0)];
+    for (i, c) in rows.iter().flat_map(|r| r.iter().enumerate()) {
+        widths[i] = c.len().max(widths[i]);
+    }
+    let mut out = Vec::new();
+    for (n, r) in rows.iter().enumerate() {
+        let rule = n == 1 && r.iter().all(|c| !c.is_empty() && c.iter().all(|b| matches!(b, b'-' | b':')));
+        out.push(b'|');
+        for (c, w) in r.iter().zip(&widths) {
+            let from = out.len();
+            if rule {
+                out.resize(from + w + 2, b'-');
+                if c[0] == b':' {
+                    out[from] = b':';
+                }
+                if c.len() > 1 && c[c.len() - 1] == b':' {
+                    out[from + w + 1] = b':';
+                }
+            } else {
+                out.push(b' ');
+                out.extend_from_slice(c);
+                out.resize(from + w + 2, b' ');
+            }
+            out.push(b'|');
+        }
+        out.push(b'\n');
+    }
+    out
 }
 
 fn space(c: &u8) -> bool {

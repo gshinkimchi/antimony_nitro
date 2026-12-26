@@ -3,6 +3,7 @@
 #include "stringx.h"
 #include <exception>
 #include "sbml/annotation/Date.h"
+#include "sbml/packages/layout/extension/LayoutModelPlugin.h"
 #include <string>
 #include <regex>
 
@@ -196,8 +197,23 @@ string Annotated::getModifiedString(string indent) const
 void Annotated::ReadAnnotationFrom(const SBase* sbmlobj)
 {
   m_metaid = sbmlobj->getMetaId();
-  if (sbmlobj->isSetAnnotation()) {
-    m_annotation = *(const_cast<SBase*>(sbmlobj)->getAnnotation());
+  // Each look at the annotation of a model removes one 'listOfLayouts' from it, and in Level 2 then writes all
+  // layouts and reads them again as a new one.  The third look counts.  The first gives the same if what it left
+  // is the new one alone.
+  XMLNode* annotation = sbmlobj->getAnnotation();
+  if (annotation != NULL && sbmlobj->getTypeCode() == SBML_MODEL) {
+    int left = 0;
+    for (unsigned int i = 0; i < annotation->getNumChildren(); i++) {
+      left += annotation->getChild(i).getName() == "listOfLayouts";
+    }
+    const LayoutModelPlugin* layouts = dynamic_cast<const LayoutModelPlugin*>(sbmlobj->getPlugin("layout"));
+    if (left != 1 || sbmlobj->getLevel() > 2 || layouts == NULL || layouts->getNumLayouts() == 0) {
+      sbmlobj->getAnnotation();
+      annotation = sbmlobj->getAnnotation();
+    }
+  }
+  if (annotation != NULL) {
+    m_annotation = *annotation;
   }
   if (sbmlobj->isSetSBOTerm()) {
     m_sboTerm = sbmlobj->getSBOTerm();
@@ -587,8 +603,10 @@ void Annotated::PopulateCVTerms(SBase* sbmlobj)
   if (sbmlobj->isSetModelHistory()) {
       m_history = *sbmlobj->getModelHistory();
   }
-  libsbml::XMLNode* annotation = sbmlobj->getAnnotation();
-  //annotation->get
+  if (sbmlobj->getTypeCode() != SBML_MODEL) {
+      // Brings the stored annotation up to date.  For a model, ReadAnnotationFrom does that.
+      sbmlobj->getAnnotation();
+  }
 }
 
 bool Annotated::BuildCVTerms(SBase* sbmlobj) const

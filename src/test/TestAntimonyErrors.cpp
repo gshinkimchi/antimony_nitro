@@ -781,3 +781,28 @@ TEST(AntimonyErrors, clearPreviousLoadsClearsTheModel)
   setRemoveFunctionDefinitions(false);
   freeAll();
 }
+
+// Local parameters with a name that Antimony has a word for get another one in Level 2 only. And notes that are
+// not valid XHTML are an error in Level 2. Both must hold in the fast path and in the C++ code.
+TEST(AntimonyErrors, rulesOfOneLevelOnly)
+{
+  const char* rest = "<listOfCompartments><compartment id='c' size='1'/></listOfCompartments><listOfSpecies><species id='S1' compartment='c' initialConcentration='1'/></listOfSpecies>"
+    "<listOfReactions><reaction id='J0' reversible='false'><listOfReactants><speciesReference species='S1'/></listOfReactants><kineticLaw><math xmlns='http://www.w3.org/1998/Math/MathML'><ci>at</ci></math>"
+    "<listOfParameters><parameter id='at' value='2'/></listOfParameters></kineticLaw></reaction></listOfReactions></model></sbml>";
+  string level2 = string("<sbml xmlns='http://www.sbml.org/sbml/level2/version4' level='2' version='4'><model id='m'>") + rest;
+  string notes = level2;
+  notes.insert(notes.find("<listOfCompartments>"), "<notes><html xmlns='http://www.w3.org/1999/xhtml'><p>a</p></html></notes>");
+  const char* level3 = "<sbml xmlns='http://www.sbml.org/sbml/level3/version2/core' level='3' version='2'><model id='m'><listOfReactions><reaction id='J0' reversible='false'>"
+    "<kineticLaw><math xmlns='http://www.w3.org/1998/Math/MathML'><ci>at</ci></math><listOfLocalParameters><localParameter id='at' value='2'/></listOfLocalParameters></kineticLaw></reaction></listOfReactions></model></sbml>";
+  for (int fast = 0; fast < 2; fast++) {
+    clearPreviousLoads();
+    setRemoveFunctionDefinitions(fast == 1);
+    ASSERT_NE(loadSBMLString(level2.c_str()), -1) << getLastError();
+    EXPECT_NE(string(getAntimonyString(NULL)).find("J0_at_ = 2;"), string::npos) << getAntimonyString(NULL);
+    ASSERT_NE(loadSBMLString(level3), -1) << getLastError();
+    EXPECT_NE(string(getAntimonyString(NULL)).find("J0_at = 2;"), string::npos) << getAntimonyString(NULL);
+    EXPECT_EQ(loadSBMLString(notes.c_str()), -1);
+  }
+  setRemoveFunctionDefinitions(false);
+  freeAll();
+}

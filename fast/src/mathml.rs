@@ -5,7 +5,8 @@
 use crate::bail;
 use crate::lex::*;
 use crate::model::*;
-use crate::sbml::{D_BVAR, D_FUNC};
+use crate::sbml::Obj;
+use crate::names::{D_BVAR, D_FUNC};
 
 pub const MATHML: &[u8] = b"http://www.w3.org/1998/Math/MathML";
 
@@ -71,11 +72,12 @@ fn operation(name: &[u8]) -> Option<u8> {
     })
 }
 
-/// How Antimony writes the functions with one argument, `ln` among them.
-pub const NAMES: [&[u8]; 30] = [
+/// How Antimony writes the functions from `N_ABS` on.
+pub const NAMES: [&[u8]; 32] = [
     b"abs", b"acos", b"arccosh", b"arccot", b"arccoth", b"arccsc", b"arccsch", b"arcsec", b"arcsech", b"asin",
     b"arcsinh", b"atan", b"arctanh", b"ceil", b"cos", b"cosh", b"cot", b"coth", b"csc", b"csch", b"exp",
     b"factorial", b"floor", b"sec", b"sech", b"sin", b"sinh", b"tan", b"tanh", b"ln",
+    b"max", b"min",
 ];
 
 impl Model {
@@ -94,8 +96,8 @@ impl Model {
 
     /// Reads the element `math` that comes next, and the end of the element
     /// `of` that it is in.
-    pub fn math_in(&mut self, of: &[u8]) -> R<u32> {
-        if !self.child()? {
+    pub fn math_in(&mut self, of: &[u8], o: &mut Obj) -> R<u32> {
+        if !self.lost_info(o)? {
             bail!();
         }
         let n = self.math()?;
@@ -309,13 +311,11 @@ impl Model {
         let (m, e) = (self.b(m), self.b(e));
         let digits = e.strip_prefix(b"-").unwrap_or(e);
         let plain = m.iter().all(|c| c.is_ascii_digit() || *c == b'.');
-        if !plain || m == b"0" || digits.is_empty() || digits.len() > 2 || digits[0] == b'0' {
+        if !plain || m == b"0" || digits.is_empty() || digits.len() > 2 || !digits.iter().all(|c| c.is_ascii_digit()) {
             bail!();
         }
-        if !digits.iter().all(|c| c.is_ascii_digit()) {
-            bail!();
-        }
-        let t = [m, b"e", e].concat();
+        let e: i32 = std::str::from_utf8(e).unwrap().parse().unwrap();
+        let t = [m, format!("e{e}").as_bytes()].concat();
         let t = self.keep(&t);
         Ok(self.push(N_REAL, neg, 0, t.off, t.len))
     }
@@ -425,6 +425,16 @@ impl Model {
                     }
                     return Ok(self.push(N_DELAY, false, 2, a, b));
                 }
+                b"max" | b"min" if self.sb.level == 3 && self.sb.version == 2 && self.x.empty && self.x.attrs.is_empty() => {
+                    let op = if self.b(name) == b"max" { N_MAX } else { N_MIN };
+                    let (n, a, b) = self.arguments(depth, false, [false; 2])?;
+                    self.end_of(b"apply")?;
+                    // Fewer are allowed too, but nobody writes that.
+                    if n < 2 {
+                        bail!();
+                    }
+                    return Ok(self.push(op, false, n, a, b));
+                }
                 _ => bail!(),
             },
         };
@@ -515,12 +525,72 @@ impl Model {
         if n < 2 {
             bail!();
         }
-        // What Antimony's `%` becomes in SBML is made a `%` again.
         let start = self.nodes[first as usize];
         if n == 3 && start.op == N_MINUS && start.n == 2 && self.nodes[start.next as usize].op == N_XOR {
-            bail!();
+            return self.long_modulo(first);
         }
         Ok(self.push(N_PIECEWISE, false, n, first, last))
+    }
+
+    /// What Antimony's `%` becomes in SBML, made a `%` again:
+    /// `piecewise(x - y*ceil(x/y), xor(x < 0, y < 0), x - y*floor(x/y))`.
+    fn long_modulo(&mut self, up: u32) -> R<u32> {
+        let test = self.nodes[up as usize].next;
+        let down = self.nodes[test as usize].next;
+        let (x, product) = self.pair_of(up, N_MINUS)?;
+        let y = self.pair_of(product, N_TIMES)?.0;
+        for (part, round) in [(up, N_CEILING), (down, N_FLOOR)] {
+            let (x1, product) = self.pair_of(part, N_MINUS)?;
+            let (y1, whole) = self.pair_of(product, N_TIMES)?;
+            let d = self.nodes[whole as usize];
+            if d.op != round {
+                bail!();
+            }
+            let (x2, y2) = self.pair_of(d.a, N_DIV)?;
+            if !(self.equal(x, x1) && self.equal(x, x2) && self.equal(y, y1) && self.equal(y, y2)) {
+                bail!();
+            }
+        }
+        let (a, b) = self.pair_of(test, N_XOR)?;
+        for (v, less) in [(x, a), (y, b)] {
+            let (v1, zero) = self.pair_of(less, N_LT)?;
+            let z = self.nodes[zero as usize];
+            if !self.equal(v, v1) || z.op != N_INT || z.neg || self.b(self.literal(zero)) != b"0" {
+                bail!();
+            }
+        }
+        self.nodes[x as usize].next = y;
+        Ok(self.push(N_MOD, false, 2, x, y))
+    }
+
+    /// The parts of `n`, which must be `op` with two of them.
+    fn pair_of(&self, n: u32, op: u8) -> R<(u32, u32)> {
+        let d = self.nodes[n as usize];
+        if d.op != op || d.n != 2 {
+            bail!();
+        }
+        Ok((d.a, self.nodes[d.a as usize].next))
+    }
+
+    fn equal(&self, a: u32, b: u32) -> bool {
+        let (x, y) = (self.nodes[a as usize], self.nodes[b as usize]);
+        if (x.op, x.n, x.neg) != (y.op, y.n, y.neg) {
+            return false;
+        }
+        if x.n == 0 {
+            return match x.op {
+                N_INT | N_REAL => self.b(self.literal(a)) == self.b(self.literal(b)),
+                _ => (x.a, x.b) == (y.a, y.b),
+            };
+        }
+        let (mut a, mut b) = (x.a, y.a);
+        for _ in 0..x.n {
+            if !self.equal(a, b) {
+                return false;
+            }
+            (a, b) = (self.nodes[a as usize].next, self.nodes[b as usize].next);
+        }
+        true
     }
 
     fn inlined(&mut self, f: u32, n: u16, first: u32) -> R<u32> {

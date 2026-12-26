@@ -7,7 +7,7 @@
 #include "registry.h"
 #include <limits>
 #include <stdlib.h>
-#include <regex>
+#include <algorithm>
 
 using namespace std;
 extern bool CaselessStrCmp(bool caseless, const string& lhs, const string& rhs);
@@ -324,29 +324,30 @@ void trim(std::string& s) {
 
 void trimAndRemoveDoubleSpaces(std::string& s) {
     trim(s);
-    std::string::size_type pos = s.find("  ");
-
-    while (pos != std::string::npos) {
-
-        // replace BOTH spaces with one space
-        s.replace(pos, 2, " ");
-
-        // start searching again, where you left off
-        // rather than going back to the beginning
-        pos = s.find("  ", pos);
-    }
-    regex triple_tics("```");
+    s.erase(std::unique(s.begin(), s.end(), [](char a, char b) { return a == ' ' && b == ' '; }), s.end());
     //BUG:  Maddy currently does not support ```preformatted text``` like this.
-    //s = regex_replace(s, triple_tics, "\"\"\"");
-    s = regex_replace(s, triple_tics, "");
+    std::string out;
+    std::string::size_type from = 0, pos;
+    while ((pos = s.find("```", from)) != std::string::npos) {
+        out.append(s, from, pos - from);
+        from = pos + 3;
+    }
+    if (from > 0) {
+        s = out.append(s, from, std::string::npos);
+    }
 }
 
 string quoteText(string in)
 {
-    regex ret("\n");
-    if (regex_search(in, ret)) {
+    if (in.find('\n') != string::npos) {
         return "```\n" + in + "\n```";
     }
-    regex quote("\"");
-    return "\"" + regex_replace(in, quote, "\\\"") + "\"";
+    string out = "\"";
+    for (size_t c = 0; c < in.size(); c++) {
+        if (in[c] == '"') {
+            out += '\\';
+        }
+        out += in[c];
+    }
+    return out + "\"";
 }

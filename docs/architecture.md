@@ -2,7 +2,7 @@
 
 Antimony is a C++ library that converts between the Antimony language and SBML. This describes how it is put together, what this fork changed, and what still makes the code hard to work on.
 
-The words module, interface, depth, seam and locality are used as in Matt Pocock's `codebase-design` skill. The "improve codebase architecture" skill was not installed, so this review used that one. "`Module`" in code style is Antimony's class.
+The words module, interface, depth, seam and locality are used as in Matt Pocock's `codebase-design` skill. The review follows the steps of the "improve codebase architecture" skill from the same collection: look first at what changes most, apply the deletion test, and prefer the change that gives the most locality. Its questions to the user were skipped. "`Module`" in code style is Antimony's class.
 
 ## Structure
 
@@ -55,7 +55,16 @@ So the fork has a second implementation of that one job, in Rust, in `fast/`.
 
 **One rule decides what it accepts.** It must be sure to write the same bytes as the C++ code. If not, it declines. This gives the module depth: callers get the speed without a new option, a new error or a new difference to learn. It also makes testing simple, because the C++ code is the expected result for any input.
 
-**Several cores.** `fast/src/split.rs` holds all of it. The parts of a file are read by separate models and joined in the order of the file, so the result cannot depend on timing.
+**What it accepts decides the speed.** For the SBML files of BioModels, the Rust code needs a small part of the total time, and the few files that it declines need the rest. So accepting one more kind of file saves more than making the Rust code faster. [results.md](results.md) has the numbers.
+
+**Several cores.** `fast/src/split.rs` holds all of it. If the parts don't fit together, the text is read again on one core. The parts of a file are read by separate models and joined in the order of the file, so the result cannot depend on timing.
+
+**Where the bugs were decides where the modules are.** `sbml.rs` had changed most, had grown to 2,400 lines, and nearly every error that the random tests found came from two concerns inside it. Both are modules now:
+
+- `names.rs` knows what the ids of a file stand for and what Antimony calls them. Its interface is `declare`, `declare_local`, `event_id` and `fix_names`. Which names are reserved, which level renames what, and when a new name could clash was spread over the readers of reactions, events and units before.
+- `annotation.rs` knows what Antimony keeps of an annotation: references, creators and dates. Its interface is one function, `read_annotation`.
+
+Both pass the deletion test: without them, their rules would go back to several callers. No interface that C++ sees has changed, and the output was compared again after the move.
 
 The files of the crate are listed in [fast/README.md](../fast/README.md).
 
@@ -67,4 +76,5 @@ These were not changed. Each would touch much of the code and make it hard to ta
 2. **One class for everything.** `Variable` stands for species, reactions, events, colours and more, told apart by a type value. Adding a type means visiting about 42 `switch` cases.
 3. **Repeated branches for layout groups.** `layoutWrapper.cpp` tests `group == "reaction"` 18 times. A table from property and group to setter would make this module deeper and most of those branches unnecessary.
 4. **The model is only checked as SBML.** Errors come from libSBML after conversion, so they often lack the line in the user's file. Checks in `Module::Finalize` are the place to improve this, as done for issue 189.
-5. **SBMLNetwork looks everything up by id.** Each property of each glyph is a new linear search. This is now the main cost for large models with a layout. The fix belongs in SBMLNetwork: accept the object, not its id.
+5. **Loading checks a second document.** Every model that the C++ code loads from SBML is written as SBML again, read and validated, because some errors show only there. For models with a layout, that is about half of the time. Doing without it needs a proof that no error is lost, for each kind of element.
+6. **SBMLNetwork looks everything up by id.** Each property of each glyph is a new linear search. This is now the main cost for large models with a layout. The fix belongs in SBMLNetwork: accept the object, not its id.

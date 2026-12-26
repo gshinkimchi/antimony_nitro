@@ -9,28 +9,9 @@ use crate::bail;
 use crate::lex::*;
 use crate::mathml::Lambda;
 use crate::model::*;
-use crate::parse::{good_date, Q_BIOL};
+use crate::names::*;
 use crate::split::Shift;
 use crate::units::is_kind;
-
-/// What an id stands for, kept in `Sym::qual`. 0xff is a name without one.
-pub const D_NONE: u8 = 0xff;
-pub const D_FUNC: u8 = 1;
-/// Only while a function is copied into a formula.
-pub const D_BVAR: u8 = 2;
-pub const D_COMP: u8 = 3;
-pub const D_SPEC: u8 = 4;
-pub const D_PARAM: u8 = 5;
-pub const D_RXN: u8 = 6;
-/// A species reference.
-pub const D_REF: u8 = 7;
-pub const D_LOCAL: u8 = 8;
-/// Something else that is not in formulas: events, genes, objectives, groups.
-pub const D_OTHER: u8 = 9;
-pub const D_UNIT: u8 = 10;
-pub const D_GENE: u8 = 11;
-/// The compartment that Antimony does not mention.
-pub const D_DEFAULT: u8 = 12;
 
 /// What all elements have in common.
 #[derive(Clone, Copy)]
@@ -167,6 +148,12 @@ pub struct Sbml {
     pub version: u8,
     /// Compartments of Level 2 and those around them.
     pub outside: Vec<(u32, u32)>,
+    /// Lengths and areas with a unit, and whether they are areas.
+    flat: Vec<(u32, bool)>,
+    /// What the members of groups are.
+    members: Vec<u32>,
+    /// How many events have neither an id nor a name. NONE in a worker.
+    pub unnamed: u32,
     fbc: bool,
     groups: bool,
     /// Whether any formula has a truth value where a number should be, or a
@@ -249,6 +236,9 @@ impl Sbml {
         self.objective = None;
         self.fluxes.clear();
         self.outside.clear();
+        self.flat.clear();
+        self.members.clear();
+        self.unnamed = 0;
         self.model = None;
         self.ruled.clear();
         self.info_of.clear();
@@ -258,7 +248,7 @@ impl Sbml {
 }
 
 impl Sbml {
-    fn add_meta(&mut self, h: u64) -> R<()> {
+    pub fn add_meta(&mut self, h: u64) -> R<()> {
         if self.nmetas * 2 >= self.metas.len() {
             let old = std::mem::take(&mut self.metas);
             self.metas = vec![0; (old.len() * 4).max(256)];
@@ -278,7 +268,7 @@ impl Sbml {
         Ok(())
     }
 
-    fn has_meta(&self, h: u64) -> bool {
+    pub fn has_meta(&self, h: u64) -> bool {
         self.nmetas > 0 && self.metas[self.meta_slot(h)] == h
     }
 
@@ -299,6 +289,7 @@ impl Sbml {
         self.fbc = main.fbc;
         self.groups = main.groups;
         self.model = main.model;
+        self.unnamed = NONE;
         self.bvars.extend_from_slice(&main.bvars);
         self.lambdas.extend_from_slice(&main.lambdas);
     }
@@ -374,9 +365,6 @@ impl Sbml {
     }
 }
 
-const RDF: &[u8] = b"http://www.w3.org/1999/02/22-rdf-syntax-ns#";
-const BQBIOL: &[u8] = b"http://biomodels.net/biology-qualifiers/";
-const BQMODEL: &[u8] = b"http://biomodels.net/model-qualifiers/";
 const FBC: &[u8] = b"http://www.sbml.org/sbml/level3/version1/fbc/version2";
 const LAYOUT: &[u8] = b"http://www.sbml.org/sbml/level3/version1/layout/version1";
 const RENDER: &[u8] = b"http://www.sbml.org/sbml/level3/version1/render/version1";
@@ -411,32 +399,7 @@ pub const ITEMS: [&[&[u8]]; 11] = [
     &[b"fbc:geneProduct"],
 ];
 
-fn qualifier(prefix: &[u8], name: &[u8]) -> Option<u8> {
-    const BIOL: [&[u8]; 13] = [
-        b"is", b"hasPart", b"isPartOf", b"isVersionOf", b"hasVersion", b"isHomologTo", b"isDescribedBy",
-        b"isEncodedBy", b"encodes", b"occursIn", b"hasProperty", b"isPropertyOf", b"hasTaxon",
-    ];
-    const MODEL: [&[u8]; 5] = [b"is", b"isDescribedBy", b"isDerivedFrom", b"isInstanceOf", b"hasInstance"];
-    match prefix {
-        b"bqbiol" => BIOL.iter().position(|q| *q == name).map(|i| i as u8 + Q_BIOL),
-        b"bqmodel" => MODEL.iter().position(|q| *q == name).map(|i| i as u8),
-        _ => None,
-    }
-}
-
 impl Model {
-    fn tag(&self) -> &[u8] {
-        self.b(self.x.name)
-    }
-
-    /// The next child must be `name`.
-    fn expect(&mut self, name: &[u8]) -> R<()> {
-        if !self.child()? || self.tag() != name {
-            bail!();
-        }
-        Ok(())
-    }
-
     // ---- attributes ----
 
     fn bool(&self, s: Str) -> R<bool> {
@@ -472,106 +435,6 @@ impl Model {
             bail!();
         }
         Ok(self.intern(s))
-    }
-
-    /// Gives the id `s` its meaning. Antimony renames what it has a word for.
-    fn declare(&mut self, s: u32, what: u8) -> R<()> {
-        let x = &mut self.syms[s as usize];
-        if x.qual != D_NONE {
-            bail!();
-        }
-        x.qual = what;
-        if what == D_FUNC {
-            return Ok(());
-        }
-        let b = self.sym_name(s);
-        // Names that Antimony makes up.
-        let odd = match b[0] {
-            b'_' => matches!(b, [_, b'I' | b'R', b'0'..=b'9', ..]) || b == b"_objective",
-            b'd' => b == b"default_compartment" && what != D_COMP,
-            _ => false,
-        };
-        if odd || is_kind(b) || b.ends_with(b"_fluxBounds") || (what == D_OTHER && self.taken(s, what)?) {
-            bail!();
-        }
-        Ok(())
-    }
-
-    /// Whether Antimony has a meaning for the id `s`, and so renames it.
-    fn taken(&self, s: u32, what: u8) -> R<bool> {
-        let x = &self.syms[s as usize];
-        match x.kind {
-            T_WORD => {
-                let b = self.sym_name(s);
-                Ok(what != D_UNIT && (crate::units::MODEL_UNITS.contains(&b) || b == b"exponentialE"))
-            }
-            // Antimony forgets these, and cannot read its own text again.
-            T_KW if matches!(x.arg as u32, K_AFTER | K_UNIT | K_SUBST | K_CONSTRAINT | K_MAXIMIZE | K_MINIMIZE) => bail!(),
-            _ => Ok(true),
-        }
-    }
-
-    /// What has an annotation or notes but no metaid gets one from Antimony.
-    pub fn check_made_metaids(&self) -> R<()> {
-        let mut name = self.b(self.id).to_vec();
-        name.push(b'.');
-        let stem = name.len();
-        let mut clash = |o: &Obj, end: &[u8]| {
-            if o.info == NONE || o.meta.len > 0 {
-                return false;
-            }
-            name.truncate(stem);
-            name.extend_from_slice(self.sym_name(o.id));
-            name.extend_from_slice(end);
-            self.sb.has_meta(hash64(&name).max(1))
-        };
-        let s = &self.sb;
-        if s.units.iter().any(|u| clash(&u.0, b""))
-            || s.comps.iter().chain(&s.params).chain(&s.locals).any(|q| clash(&q.o, b""))
-            || s.species.iter().any(|x| clash(&x.o, b""))
-            || s.reactions.iter().any(|r| clash(&r.o, b"") || clash(&Obj { id: r.o.id, ..r.klo }, b".kineticLaw"))
-            || s.events.iter().any(|e| clash(&e.o, b""))
-        {
-            bail!();
-        }
-        Ok(())
-    }
-
-    /// `Module::FixNames`. All that refers to an id does so by its symbol, so
-    /// a new name for that is enough.
-    pub fn fix_names(&mut self) -> R<()> {
-        for s in 0..self.syms.len() as u32 {
-            let what = self.syms[s as usize].qual;
-            if !matches!(what, D_COMP | D_SPEC | D_PARAM | D_RXN | D_UNIT) || !self.taken(s, what)? {
-                continue;
-            }
-            let mut name = self.sym_name(s).to_vec();
-            name.extend_from_slice(if what == D_UNIT { b"_unit" } else { b"_" });
-            let count = self.syms.len();
-            let new = self.intern_new(&name) as usize;
-            if new < count {
-                bail!();
-            }
-            self.syms[s as usize].name = self.syms[new].name;
-            self.syms[s as usize].kind = T_WORD;
-        }
-        Ok(())
-    }
-
-    fn metaid(&mut self, s: Str) -> R<()> {
-        let b = self.b(s);
-        if b.is_empty() || CLS[b[0] as usize] != 1 {
-            bail!();
-        }
-        // Without a way out, so that it is done for many at once.
-        let odd = |c: u8| {
-            !((c | 32).wrapping_sub(b'a') < 26 || c.wrapping_sub(b'0') < 10) & !matches!(c, b'_' | b'-' | b'.')
-        };
-        if b.iter().fold(false, |o, c| o | odd(*c)) {
-            bail!();
-        }
-        // Two ids with one hash of 64 bits are taken for the same.
-        self.sb.add_meta(hash64(b).max(1))
     }
 
     /// The attributes that every element may have.
@@ -654,6 +517,16 @@ impl Model {
         Ok(more)
     }
 
+    /// As `info`, for elements whose notes and annotation Antimony loses.
+    pub fn lost_info(&mut self, o: &mut Obj) -> R<bool> {
+        let (infos, terms) = (self.sb.infos.len(), self.sb.terms.len());
+        let more = self.info(o)?;
+        self.sb.infos.truncate(infos);
+        self.sb.terms.truncate(terms);
+        o.info = NONE;
+        Ok(more)
+    }
+
     /// For an element `name` with nothing in it but notes and an annotation.
     fn only_info(&mut self, name: &[u8], o: &mut Obj) -> R<()> {
         if self.x.empty {
@@ -665,297 +538,23 @@ impl Model {
         self.end_of(name)
     }
 
-    /// The same if Antimony would lose the notes, or treat them in a way that
-    /// is not known here.
+    /// The same if Antimony loses them.
+    fn only_lost_info(&mut self, name: &[u8], o: &mut Obj) -> R<()> {
+        if self.x.empty {
+            return Ok(());
+        }
+        if self.lost_info(o)? {
+            bail!();
+        }
+        self.end_of(name)
+    }
+
+    /// The same if it is not known here what Antimony does with them.
     fn no_info(&mut self, name: &[u8]) -> R<()> {
         if self.x.empty {
             return Ok(());
         }
         self.end_of(name)
-    }
-
-    fn read_annotation(&mut self, meta: Str) -> R<()> {
-        let scope = self.x.ns.len();
-        self.prefixes()?;
-        if self.x.attrs.iter().any(|a| !self.b(a.name).starts_with(b"xmlns:")) {
-            bail!();
-        }
-        if self.x.empty {
-            bail!();
-        }
-        let mut seen = [Str::default(); 24];
-        let mut n = 0;
-        while self.child()? {
-            let inner = self.x.ns.len();
-            self.prefixes()?;
-            let name = self.x.name;
-            let own = self.x.attrs.iter().find(|a| self.b(a.name) == b"xmlns").map(|a| a.val);
-            let uri = match self.b(name).iter().position(|c| *c == b':') {
-                Some(i) => {
-                    // libSBML does not look at what <annotation> itself declares.
-                    let prefix = &self.b(name)[..i];
-                    if !self.x.attrs.iter().any(|a| self.b(a.name).starts_with(b"xmlns"))
-                        && !self.x.ns[..scope].iter().any(|n| self.b(n.0) == prefix)
-                    {
-                        bail!();
-                    }
-                    self.uri(prefix).unwrap()
-                }
-                // The namespace of SBML may not be used here.
-                None => match own {
-                    Some(u) if u.len > 0 => u,
-                    _ => bail!(),
-                },
-            };
-            let u = self.b(uri);
-            let twice = seen[..n].iter().any(|s| self.b(*s) == u);
-            // Not even for a prefix that nothing uses.
-            let sbml = |a: &crate::xml::Attr| self.b(a.name).starts_with(b"xmlns") && self.b(a.val).starts_with(b"http://www.sbml.org/sbml/level");
-            if u.starts_with(b"http://www.sbml.org/sbml/level")
-                || self.x.attrs.iter().any(sbml)
-                // Layouts of Level 2.
-                || u.starts_with(b"http://projects.eml.org/bcb/sbml")
-                || (twice && (u == RDF || self.sb.level != 2 || self.sb.version != 1))
-            {
-                bail!();
-            }
-            if n == seen.len() {
-                bail!();
-            }
-            if self.b(name) == b"rdf:RDF" {
-                if u != RDF || own.is_some() {
-                    bail!();
-                }
-                self.rdf(meta)?;
-            } else if u == RDF {
-                bail!();
-            } else {
-                self.skip()?;
-            }
-            seen[n] = uri;
-            n += 1;
-            self.x.ns.truncate(inner);
-        }
-        self.x.ns.truncate(scope);
-        self.end_of(b"annotation")
-    }
-
-    /// The only attribute of the tag read last, which must be `name`.
-    fn sole_attr(&self, name: &[u8]) -> R<Str> {
-        match &self.x.attrs[..] {
-            [a] if self.b(a.name) == name => Ok(a.val),
-            _ => bail!(),
-        }
-    }
-
-    fn rdf(&mut self, meta: Str) -> R<()> {
-        if self.x.empty || self.x.attrs.iter().any(|a| !self.b(a.name).starts_with(b"xmlns:")) {
-            bail!();
-        }
-        self.expect(b"rdf:Description")?;
-        let about = self.sole_attr(b"rdf:about")?;
-        if self.x.empty || meta.len == 0 || self.b(about).strip_prefix(b"#") != Some(self.b(meta)) {
-            bail!();
-        }
-        let mut history = Hist::default();
-        while self.child()? {
-            let name = self.x.name;
-            let b = self.b(name);
-            let (prefix, local) = match b.iter().position(|c| *c == b':') {
-                Some(i) => (&b[..i], &b[i + 1..]),
-                None => bail!(),
-            };
-            if self.x.empty {
-                bail!();
-            }
-            match prefix {
-                b"bqbiol" | b"bqmodel" => {
-                    let q = match qualifier(prefix, local) {
-                        Some(q) => q,
-                        _ => bail!(),
-                    };
-                    let want = if prefix == b"bqbiol" { BQBIOL } else { BQMODEL };
-                    // The prefix may be declared again, as the same.
-                    let same = |a: &crate::xml::Attr| {
-                        self.b(a.name).strip_prefix(b"xmlns:") == Some(prefix) && self.b(a.val) == want
-                    };
-                    if self.uri(prefix).map(|u| self.b(u)) != Some(want) || !self.x.attrs.iter().all(same) {
-                        bail!();
-                    }
-                    let r0 = self.res.len() as u32;
-                    self.bag()?;
-                    let r1 = self.res.len() as u32;
-                    if r1 > r0 {
-                        self.sb.terms.push(Term { qual: q, r0, r1 });
-                    }
-                }
-                b"dc" | b"dcterms" => {
-                    let want: &[u8] = if prefix == b"dc" { b"http://purl.org/dc/elements/1.1/" } else { b"http://purl.org/dc/terms/" };
-                    if self.uri(prefix).map(|u| self.b(u)) != Some(want) || self.sb.model.is_some() {
-                        bail!();
-                    }
-                    match (prefix, local) {
-                        (b"dc" , b"creator") | (b"dcterms", b"creator") if history.creators.is_empty() => {
-                            // Level 3 has its own way to write this.
-                            if !self.x.attrs.is_empty() {
-                                bail!();
-                            }
-                            self.creators(&mut history)?;
-                        }
-                        (b"dcterms", b"created") if history.created.len == 0 => history.created = self.date()?,
-                        (b"dcterms", b"modified") => {
-                            let d = self.date()?;
-                            history.modified.push(d);
-                        }
-                        _ => bail!(),
-                    }
-                }
-                _ => bail!(),
-            }
-            self.end_at(name)?;
-        }
-        self.end_of(b"rdf:Description")?;
-        self.end_of(b"rdf:RDF")?;
-        if !history.creators.is_empty() || history.created.len > 0 || !history.modified.is_empty() {
-            if history.creators.is_empty() || history.created.len == 0 || history.modified.is_empty() {
-                bail!();
-            }
-            self.sb.has_history = true;
-            self.hists.push(history);
-        }
-        Ok(())
-    }
-
-    fn bag(&mut self) -> R<()> {
-        self.expect(b"rdf:Bag")?;
-        if !self.x.attrs.is_empty() {
-            bail!();
-        }
-        if self.x.empty {
-            return Ok(());
-        }
-        while self.child()? {
-            let u = self.sole_attr(b"rdf:resource")?;
-            let b = self.b(u);
-            if self.tag() != b"rdf:li" || b.is_empty() || b.iter().any(|c| matches!(c, b'"' | b'\n' | b'\\')) {
-                bail!();
-            }
-            self.res.push(u);
-            if !self.x.empty {
-                self.end_of(b"rdf:li")?;
-            }
-        }
-        self.end_of(b"rdf:Bag")
-    }
-
-    fn resource(&mut self, name: &[u8]) -> R<()> {
-        if self.tag() != name || self.x.empty {
-            bail!();
-        }
-        let v = self.sole_attr(b"rdf:parseType")?;
-        if self.b(v) != b"Resource" {
-            bail!();
-        }
-        Ok(())
-    }
-
-    fn date(&mut self) -> R<Str> {
-        let name = self.x.name;
-        if self.b(self.sole_attr(b"rdf:parseType")?) != b"Resource" {
-            bail!();
-        }
-        let _ = name;
-        self.expect(b"dcterms:W3CDTF")?;
-        let d = self.leaf(b"dcterms:W3CDTF")?;
-        if !good_date(self.b(d)) {
-            bail!();
-        }
-        Ok(d)
-    }
-
-    /// The text of an element without attributes.
-    fn leaf(&mut self, name: &[u8]) -> R<Str> {
-        if self.tag() != name || self.x.empty || !self.x.attrs.is_empty() {
-            bail!();
-        }
-        let t = self.text(name)?;
-        let b = self.b(t);
-        let edge = |c: Option<&u8>| c.is_none_or(|c| c.is_ascii_whitespace());
-        if edge(b.first()) || edge(b.last()) || b.iter().any(|c| matches!(c, b'\n' | b'\t' | b'"' | b'\\')) {
-            bail!();
-        }
-        Ok(t)
-    }
-
-    fn creators(&mut self, h: &mut Hist) -> R<()> {
-        self.expect(b"rdf:Bag")?;
-        if self.x.empty || !self.x.attrs.is_empty() {
-            bail!();
-        }
-        while self.child()? {
-            self.resource(b"rdf:li")?;
-            if !self.child()? {
-                bail!();
-            }
-            // Level 3 has a newer way to write them.
-            let new = self.tag() == b"vCard4:hasName";
-            let [prefix, uri, n, family, given, email, org]: [&[u8]; 7] = if new {
-                [
-                    b"vCard4",
-                    b"http://www.w3.org/2006/vcard/ns#",
-                    b"vCard4:hasName",
-                    b"vCard4:family-name",
-                    b"vCard4:given-name",
-                    b"vCard4:hasEmail",
-                    b"vCard4:organization-name",
-                ]
-            } else {
-                [
-                    b"vCard",
-                    b"http://www.w3.org/2001/vcard-rdf/3.0#",
-                    b"vCard:N",
-                    b"vCard:Family",
-                    b"vCard:Given",
-                    b"vCard:EMAIL",
-                    b"vCard:ORG",
-                ]
-            };
-            if self.uri(prefix).map(|u| self.b(u)) != Some(uri) {
-                bail!();
-            }
-            self.resource(n)?;
-            self.expect(family)?;
-            let family = self.leaf(family)?;
-            self.expect(given)?;
-            let given = self.leaf(given)?;
-            self.end_of(n)?;
-            let mut c = Creator { single: false, family, given, email: Str::default(), org: Str::default() };
-            let mut more = self.child()?;
-            if more && self.tag() == email {
-                c.email = self.leaf(email)?;
-                more = self.child()?;
-            }
-            if more && self.tag() == org {
-                if new {
-                    c.org = self.leaf(org)?;
-                } else {
-                    self.resource(org)?;
-                    self.expect(b"vCard:Orgname")?;
-                    c.org = self.leaf(b"vCard:Orgname")?;
-                    self.end_of(org)?;
-                }
-                more = self.child()?;
-            }
-            if more {
-                bail!();
-            }
-            self.end_of(b"rdf:li")?;
-            h.creators.push(c);
-        }
-        if h.creators.is_empty() {
-            bail!();
-        }
-        self.end_of(b"rdf:Bag")
     }
 
     // ---- the document ----
@@ -1069,16 +668,7 @@ impl Model {
             self.sb.whole[whole] = self.sid(a.val)?;
         }
         if o.id == NONE && o.name.len > 0 {
-            // Its name with `_` for what an id cannot have.
-            let mut id = self.b(o.name).to_vec();
-            for c in &mut id {
-                if !c.is_ascii_alphanumeric() {
-                    *c = b'_';
-                }
-            }
-            if id[0].is_ascii_digit() {
-                id.insert(0, b'_');
-            }
+            let id = self.id_of(o.name);
             o.id = self.intern_new(&id);
         }
         if !strict || o.id == NONE || self.x.empty {
@@ -1188,11 +778,6 @@ impl Model {
             bail!();
         }
         self.declare(o.id, D_UNIT)?;
-        // Antimony has its own idea of what such a unit is called.
-        let b = self.sym_name(o.id);
-        if !self.taken(o.id, D_UNIT)? && crate::units::fixed_name(b) != b {
-            bail!();
-        }
         if !self.info(&mut o)? || self.tag() != b"listOfUnits" || self.x.empty || !self.x.attrs.is_empty() {
             bail!();
         }
@@ -1243,7 +828,7 @@ impl Model {
         if e.kind == NONE || (self.sb.level == 3 && seen != 4) {
             bail!();
         }
-        self.no_info(b"unit")?;
+        self.only_lost_info(b"unit", &mut o)?;
         self.sb.elems.push(e);
         Ok(())
     }
@@ -1319,7 +904,7 @@ impl Model {
         let mut q = Quantity { o: OBJ, size: Num::default(), units: NONE, constant: !l3 };
         let mut outside = NONE;
         let mut constant = !l3;
-        let mut flat = false;
+        let mut dims = 3;
         for i in 0..self.x.attrs.len() {
             let a = self.x.attrs[i];
             match self.b(a.name) {
@@ -1329,21 +914,23 @@ impl Model {
                     q.constant = self.bool(a.val)?;
                     constant = true;
                 }
-                b"spatialDimensions" if matches!(self.b(a.val), b"1" | b"2" | b"3") => flat = self.b(a.val) != b"3",
+                b"spatialDimensions" if matches!(self.b(a.val), b"1" | b"2" | b"3") => dims = self.b(a.val)[0] - b'0',
                 b"outside" if !l3 => {
                     outside = self.sid(a.val)?;
                 }
                 _ => self.named(a, &mut q.o)?,
             }
         }
-        // The unit of a length or an area has rules of its own.
-        if !constant || q.o.id == NONE || (flat && q.units != NONE) {
+        if !constant || q.o.id == NONE {
             bail!();
         }
         self.declare(q.o.id, D_COMP)?;
         self.only_info(b"compartment", &mut q.o)?;
         if outside != NONE {
             self.sb.outside.push((q.o.id, outside));
+        }
+        if dims < 3 && q.units != NONE {
+            self.sb.flat.push((q.o.id, dims == 2));
         }
         self.sb.comps.push(q);
         Ok(())
@@ -1478,10 +1065,10 @@ impl Model {
                 self.common(a, &mut o)?;
             }
         }
-        if r.sym == NONE || o.sbo != 0 || self.x.empty {
+        if r.sym == NONE || self.x.empty {
             bail!();
         }
-        r.root = self.math_in(name)?;
+        r.root = self.math_in(name, &mut o)?;
         Ok(r)
     }
 
@@ -1529,10 +1116,9 @@ impl Model {
                     r.reversible = self.bool(a.val)?;
                     seen |= 1;
                 }
-                b"fast" => {
-                    if self.bool(a.val)? || (l3 && self.sb.version > 1) {
-                        bail!();
-                    }
+                // Antimony has no use for this.
+                b"fast" if !l3 || self.sb.version == 1 => {
+                    self.bool(a.val)?;
                     seen |= 2;
                 }
                 b"compartment" if l3 => {
@@ -1650,11 +1236,7 @@ impl Model {
         if self.syms[r.sp as usize].qual != D_SPEC {
             bail!();
         }
-        self.only_info(b"speciesReference", &mut o)?;
-        // Antimony would lose these.
-        if o.info != NONE {
-            bail!();
-        }
+        self.only_lost_info(b"speciesReference", &mut o)?;
         self.sb.refs.push(r);
         Ok(())
     }
@@ -1721,21 +1303,12 @@ impl Model {
                 }
                 let mut q = self.quantity(item, false)?;
                 let s = q.o.id;
-                if self.taken(s, D_LOCAL)? || is_kind(self.sym_name(s)) {
-                    bail!();
-                }
+                let taken = self.taken(s, D_LOCAL)?;
                 let used = self.sb.refs[r.r0 as usize..].iter().any(|x| x.sp == s) || self.sb.mods[r.m0 as usize..].iter().any(|x| x.sp == s);
                 if used && self.sb.level == 3 && self.sb.version > 1 || self.sb.csymbols.contains(&s) {
                     bail!();
                 }
-                name.truncate(stem);
-                name.extend_from_slice(self.sym_name(s));
-                let known = self.syms.len();
-                q.o.id = self.intern_new(&name);
-                if self.syms.len() == known || self.syms[q.o.id as usize].kind != T_WORD {
-                    bail!();
-                }
-                self.syms[q.o.id as usize].qual = D_LOCAL;
+                q.o.id = self.declare_local(s, taken, &mut name, stem)?;
                 // Two of the same name would have hit the same new symbol.
                 self.sb.saved.push((s as u8, s));
                 self.sb.locals.push(q);
@@ -1784,10 +1357,13 @@ impl Model {
                 self.named(a, &mut e.o)?;
             }
         }
-        if !seen || e.o.id == NONE {
+        if !seen {
             bail!();
         }
-        self.declare(e.o.id, D_OTHER)?;
+        if e.o.id == NONE {
+            e.o.id = self.event_id(e.o.name)?;
+        }
+        self.declare(e.o.id, D_EVENT)?;
         if !self.info(&mut e.o)? || self.tag() != b"trigger" || self.x.empty {
             bail!();
         }
@@ -1810,15 +1386,15 @@ impl Model {
         if l3 && seen != 2 {
             bail!();
         }
-        e.trig = self.math_in(b"trigger")?;
+        e.trig = self.math_in(b"trigger", &mut o)?;
         let mut more = self.child()?;
         for (name, delay) in [(&b"delay"[..], true), (b"priority", false)] {
             if more && self.tag() == name && (delay || l3) {
-                o.sbo |= self.plain()?.sbo;
+                let mut o = self.plain()?;
                 if self.x.empty {
                     bail!();
                 }
-                let n = self.math_in(name)?;
+                let n = self.math_in(name, &mut o)?;
                 *(if delay { &mut e.delay } else { &mut e.prio }) = n;
                 more = self.child()?;
             }
@@ -1826,7 +1402,7 @@ impl Model {
         if !l3 && !e.from_trig && e.delay == NONE {
             bail!();
         }
-        if !more || self.tag() != b"listOfEventAssignments" || self.x.empty || !self.x.attrs.is_empty() || o.sbo != 0 {
+        if !more || self.tag() != b"listOfEventAssignments" || self.x.empty || !self.x.attrs.is_empty() {
             bail!();
         }
         while self.child()? {
@@ -2025,7 +1601,7 @@ impl Model {
         Ok(())
     }
 
-    /// Antimony does not keep groups. Those without members cannot be wrong.
+    /// Antimony does not keep groups.
     fn groups(&mut self) -> R<()> {
         if self.x.empty || !self.x.attrs.is_empty() {
             bail!();
@@ -2047,15 +1623,51 @@ impl Model {
                     b"groups:kind" => {
                         kind = matches!(self.b(a.val), b"classification" | b"partonomy" | b"collection");
                     }
-                    b"groups:name" => {}
+                    b"groups:name" if a.val.len > 0 => {}
                     _ => self.common(a, &mut o)?,
                 }
             }
             if !kind {
                 bail!();
             }
-            self.no_info(b"groups:group")?;
             n += 1;
+            if self.x.empty || !self.info(&mut o)? {
+                if o.info != NONE {
+                    bail!();
+                }
+                if !self.x.empty {
+                    self.end_of(b"groups:group")?;
+                }
+                continue;
+            }
+            if self.tag() != b"groups:listOfMembers" || self.x.empty || !self.x.attrs.is_empty() || o.info != NONE {
+                bail!();
+            }
+            let before = self.sb.members.len();
+            while self.child()? {
+                // Those without an id of their own cannot go round in circles.
+                let mut of = NONE;
+                if self.tag() != b"groups:member" || !self.x.empty {
+                    bail!();
+                }
+                for i in 0..self.x.attrs.len() {
+                    let a = self.x.attrs[i];
+                    match self.b(a.name) {
+                        b"groups:idRef" => of = self.sid(a.val)?,
+                        b"groups:name" if a.val.len > 0 => {}
+                        _ => bail!(),
+                    }
+                }
+                if of == NONE {
+                    bail!();
+                }
+                self.sb.members.push(of);
+            }
+            if self.sb.members.len() == before {
+                bail!();
+            }
+            self.end_of(b"groups:listOfMembers")?;
+            self.end_of(b"groups:group")?;
         }
         if n == 0 {
             bail!();
@@ -2069,6 +1681,9 @@ impl Model {
     pub fn check_sbml(&mut self) -> R<()> {
         let l2 = self.sb.level == 2;
         if self.sb.csymbols.iter().any(|s| !matches!(self.syms[*s as usize].qual, D_NONE | D_UNIT)) {
+            bail!();
+        }
+        if self.sb.members.iter().any(|s| !matches!(self.syms[*s as usize].qual, D_COMP | D_SPEC | D_PARAM | D_RXN)) {
             bail!();
         }
         // Antimony gives the model its id as metaid, so nothing else may have that.
@@ -2096,6 +1711,12 @@ impl Model {
                 bail!();
             }
         }
+        // Such an id may not be the unit of anything.
+        if self.sb.elems.iter().any(|e| self.syms[e.kind as usize].qual != D_NONE) {
+            bail!();
+        }
+        const LENGTH: &[(&[u8], f64)] = &[(b"metre", 1.0), (b"dimensionless", 1.0)];
+        const AREA: &[(&[u8], f64)] = &[(b"metre", 2.0), (b"dimensionless", 1.0)];
         const VOLUME: &[(&[u8], f64)] = &[(b"litre", 1.0), (b"metre", 3.0), (b"dimensionless", 1.0)];
         const SUBSTANCE: &[(&[u8], f64)] = &[
             (b"mole", 1.0),
@@ -2106,7 +1727,11 @@ impl Model {
             (b"avogadro", 1.0),
         ];
         for c in &self.sb.comps {
-            self.unit_ref(c.units, VOLUME)?;
+            let like = match self.sb.flat.iter().find(|f| f.0 == c.o.id) {
+                Some((_, area)) => if *area { AREA } else { LENGTH },
+                None => VOLUME,
+            };
+            self.unit_ref(c.units, like)?;
         }
         for s in &self.sb.species {
             self.unit_ref(s.units, SUBSTANCE)?;
@@ -2115,8 +1740,8 @@ impl Model {
             self.unit_ref(p.units, &[])?;
         }
         const WHOLE: [&[(&[u8], f64)]; 6] = [
-            &[(b"metre", 1.0), (b"dimensionless", 1.0)],
-            &[(b"metre", 2.0), (b"dimensionless", 1.0)],
+            LENGTH,
+            AREA,
             VOLUME,
             SUBSTANCE,
             SUBSTANCE,

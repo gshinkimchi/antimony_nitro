@@ -155,16 +155,22 @@ void FastPath::BuildModules()
 
 void FastPath::RevertTo(long handle)
 {
-  if (handle == m_current && handle != 0) {
+  if (handle == m_current) {
     BuildModules();
     return;
   }
   map<long, Source>::iterator found = m_sources.find(handle);
   if (found == m_sources.end()) return;
-  Retire();
+  //The warnings stay those of the last model that was loaded.
+  BuildModules();
+  vector<string> warnings = g_registry.GetWarnings();
   Source source = found->second;
   m_sources.erase(found);
   Build(handle, source);
+  g_registry.ClearWarnings();
+  for (size_t w = 0; w < warnings.size(); w++) {
+    g_registry.AddWarning(warnings[w]);
+  }
 }
 
 void FastPath::Clear()

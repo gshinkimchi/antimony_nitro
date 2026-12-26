@@ -18,7 +18,7 @@ This isn't the speedup for every model:
 
 - It comes from a new implementation in Rust, the *fast path*, which uses several processor cores for large models. On one core, these totals are about 430 times faster instead.
 - The fast path only accepts models that it is sure to convert exactly like the original. For others, such as models with submodels or a layout, the C++ code runs as before. That code got faster too, but by far less.
-- Most models are smaller, and less of their time can be saved. Of the 1,075 SBML files of BioModels, 82% take the fast path to Antimony, and the typical one is about 115 times faster. From Antimony to SBML, 96% of the BioModels in this repository take it, and the typical one is about 270 times faster.
+- Most models are smaller, and less of their time can be saved. Of the 1,075 SBML files of BioModels, 92% take the fast path to Antimony, and the typical one is about 115 times faster. From Antimony to SBML, 96% of the BioModels in this repository take it, and the typical one is about 270 times faster.
 
 [docs/results.md](docs/results.md) has the details.
 
@@ -45,9 +45,20 @@ The output is the same as the original's, byte for byte, except for the fixes be
 
 Not done: CellML 2 ([86](https://github.com/sys-bio/antimony/issues/86)) and a Matlab tab in the editor ([26](https://github.com/sys-bio/antimony/issues/26)).
 
-## Building it
+## Installing it
 
-There is no package on PyPI: `pip install antimony` installs the original. Follow [Building from Source](#building-from-source) below, with this repository in place of the original. If [Rust](https://rustup.rs) is installed, the fast path is included. Without it, everything still works, but only with the smaller improvements in the C++ code. `-DWITH_RUST_FAST_PATH=ON` makes the build stop if Rust is missing.
+This doesn't need the original Antimony, not to build it and not to run it. It has the same names (`import antimony`, `libantimony`), so it takes the original's place, and only one of the two can be in a Python environment.
+
+There is no package on PyPI: `pip install antimony` installs the original. Instead, either
+
+- download the wheel for your system from the latest successful run on the [Actions page](https://github.com/gshinkimchi/antimony_nitro/actions/workflows/main.yml) (GitHub asks you to sign in for that), unzip it, and run `pip install --force-reinstall` with the name of the `.whl` file, or
+- follow [Building from Source](#building-from-source) below.
+
+If [Rust](https://rustup.rs) is installed, the build includes the fast path. Without it, everything still works, but only with the smaller improvements in the C++ code. `-DWITH_RUST_FAST_PATH=ON` makes the build stop if Rust is missing.
+
+`python benchmark/check_install.py` checks an installation.
+
+What it does contain is the code of the original in C++, with changes, and the libraries libSBML and SBMLNetwork, all in one file. They do the work for models that the Rust code doesn't take, and they word the error messages.
 
 ## More
 
@@ -59,7 +70,7 @@ There is no package on PyPI: `pip install antimony` installs the original. Follo
 
 ---
 
-The rest of this page is from the original project.
+The rest of this page is from the original project, with its links changed to this repository.
 
 # Summary
 Antimony is a human-readable, human-writable modular model definition language, letting you create SBML models with a simple text interface, i.e.
@@ -77,19 +88,14 @@ For a working online example, see [MakeSBML](https://sys-bio.github.io/makesbml/
 Antimony is free to use in any application: a simple API is provided to allow Antimony strings to be converted to and from SBML, so the application's users can interact with their models in an easy-to-comprehend format.  C/C++ applications can use the library directly, Python applications can use the Python bindings, and Julia applications can use the Julia bindings.
 
 Documentation can be found:
-* [In the doc/ subdirectory](https://github.com/sys-bio/antimony/blob/develop/doc/AntimonyTutorial.md) 
+* [In the doc/ subdirectory](doc/AntimonyTutorial.md) 
 * As part of the [Tellurium Antimony documentation](https://tellurium.readthedocs.io/en/latest/antimony.html)
 
 Since Antimony is used within Tellurium, the general [Tellurium documentation](https://tellurium.readthedocs.io/en/latest/index.html) may also be of interest.
 
-Python bindings are available via pypi, and can be installed with pip:
+For the Python bindings, see [Installing it](#installing-it) above.
 
-```pip install antimony```
-
-Julia bindings are available as a self-contained package for each platform, named `antimony-julia-<platform>`, on the releases page below.  Unzip the one for your system, then in Julia run `using Pkg; Pkg.develop(path="/path/to/Antimony")` and `using Antimony`.  See [the Julia bindings README](https://github.com/sys-bio/antimony/blob/develop/src/bindings/julia/README.md) for details.
-
-Other binaries are available from https://github.com/sys-bio/antimony/releases
-
+Julia bindings are available as a self-contained package for each platform, named `antimony-julia-<platform>`, on the [Actions page](https://github.com/gshinkimchi/antimony_nitro/actions/workflows/main.yml).  Unzip the one for your system, then in Julia run `using Pkg; Pkg.develop(path="/path/to/Antimony")` and `using Antimony`.  See [the Julia bindings README](src/bindings/julia/README.md) for details.
 
 
 Antimony depends on the libSBML and SBMLNetwork libraries.  The currently-used versions of each will always be available from https://github.com/sys-bio/libroadrunner-deps/releases/.
@@ -99,7 +105,7 @@ Antimony has been supported by NIH/NIGMS Grants GM081070, GM123032, and NIBIB EB
 
 # Building from Source
 
-Here we describe how to build libAntimony from source.  *Note: if these instructions don't work for any reason, look at [the github build instructions](https://github.com/sys-bio/antimony/blob/develop/.github/workflows/main.yml), which will always be up-to-date out of necessity.*
+Here we describe how to build libAntimony from source.  *Note: if these instructions don't work for any reason, look at [the github build instructions](.github/workflows/main.yml), which will always be up-to-date out of necessity.*
 
 ## Install Required Build Tools
 
@@ -109,7 +115,7 @@ To build the Python bindings, install Python and ensure that CMake can locate it
 
 To build the QtAntimony (the standalone Antimony editor), install Qt 5.15 (or a later version of Qt5) and ensure that CMake can locate it.
 
-If you are actually developing Antimony, you will need the [Bison](https://www.gnu.org/software/bison/) parser to re-generate [src/antimony.tab.cpp](https://github.com/sys-bio/antimony/blob/develop/src/antimony.tab.cpp) from [src/antimony.ypp](https://github.com/sys-bio/antimony/blob/develop/src/antimony.ypp) when the latter changes.
+If you are actually developing Antimony, you will need the [Bison](https://www.gnu.org/software/bison/) parser to re-generate [src/antimony.tab.cpp](src/antimony.tab.cpp) from [src/antimony.ypp](src/antimony.ypp) when the latter changes.
 
 ## Download Prebuilt Dependencies
 
@@ -119,11 +125,11 @@ If no pre-built dependencies match your operating system, you'll need to find li
 
 ## Obtain Antimony Source Code
 
-Clone the Antimony repository and enter the source directory:
+Clone this repository and enter the source directory:
 
 ```bash
-git clone https://github.com/sys-bio/antimony.git
-cd antimony
+git clone https://github.com/gshinkimchi/antimony_nitro.git
+cd antimony_nitro
 ```
 
 ## Configure with CMake
@@ -181,7 +187,7 @@ The compiled files will be installed in the `install-antimony` directory. This d
 
 - Antimony libraries in `lib`,
 - Public C/C++ header files in `include`,
-- If `WITH_PYTHON=ON`, Python bindings in `bindings/python`. This directory can be used to build a Python wheel (see [these instructions](https://packaging.python.org/en/latest/flow/#the-built-distributions-wheels)),
+- If `WITH_PYTHON=ON`, Python bindings in `bindings/python`. To make a wheel of it, run `pip install build setuptools wheel` and then `python -m build --wheel --no-isolation` in that directory,
 - If `WITH_JULIA=ON`, the Julia package in `bindings/julia/Antimony`, which includes a copy of the library,
 - If `WITH_QTANTIMONY=ON`, the QtAntimony graphical application in `bin`.
 

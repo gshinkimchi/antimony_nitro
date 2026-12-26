@@ -21,10 +21,10 @@ class BinaryDistribution(Distribution):
 
 setup(name='antimony',
       version='${LIBANTIMONY_VERSION_STRING_NO_V}',
-      description='Python bindings for libAntimony',
+      description='antimony_nitro: a faster Antimony, as a drop-in replacement',
       author='Lucian Smith',
       author_email='lpsmith@uw.edu',
-      url='http://antimony.sf.net/',
+      url='https://github.com/gshinkimchi/antimony_nitro',
       packages=['antimony'],
       package_data={'antimony': ['*.py', '*.dll', '*.dylib', '*.so', '*.so.*' '*.txt']},
       license = "MIT",

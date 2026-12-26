@@ -7,6 +7,7 @@
 use crate::bail;
 use crate::lex::*;
 use crate::model::*;
+use crate::names::*;
 use crate::sbml::*;
 
 const VAR: Var = Var {
@@ -203,11 +204,7 @@ impl Model {
         for (i, name) in WHOLE.iter().enumerate() {
             let kind = self.sb.whole[i];
             if kind != NONE && self.sym_name(kind) != *name {
-                // `time` is the same unit as `time_unit`.
-                let s = match self.sb.units.iter().find(|u| self.sym_name(u.0.id) == *name) {
-                    Some(u) => u.0.id,
-                    None => self.intern_new(name),
-                };
+                let s = self.intern_new(name);
                 let v = self.var(s);
                 self.define_unit(v, &[Elem { kind, exp: 1.0, mult: 1.0, scale: 0 }])?;
             }
