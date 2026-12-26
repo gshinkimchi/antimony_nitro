@@ -17,6 +17,13 @@ pub fn is_kind(b: &[u8]) -> bool {
     KINDS.contains(&b)
 }
 
+/// Whether libSBML does not allow it as the id of a unit, or may not: it takes
+/// `Mole` for `mole` there.
+pub fn like_kind(b: &[u8]) -> bool {
+    let more: [&[u8]; 3] = [b"meter", b"liter", b"celsius"];
+    KINDS.iter().chain(&more).any(|k| k.eq_ignore_ascii_case(b))
+}
+
 /// The unit names that Antimony never writes as a definition.
 pub fn is_builtin(b: &[u8]) -> bool {
     matches!(b, b"litre" | b"mole" | b"second" | b"item" | b"meter")

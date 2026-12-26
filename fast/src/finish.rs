@@ -6,7 +6,7 @@ use crate::bail;
 use crate::lex::*;
 use crate::model::*;
 use crate::split;
-use crate::units::{fixed_name, is_builtin, is_kind, MODEL_UNITS};
+use crate::units::{fixed_name, is_builtin, is_kind, like_kind, MODEL_UNITS};
 
 /// The volume of a species that is in no compartment.
 const NOWHERE: u32 = NONE - 1;
@@ -398,7 +398,7 @@ impl Model {
             let name = self.var_name(*v);
             let plain = canon[i].sole().is_some_and(|k| self.sym_name(k) == canon[i].name);
             let written = !is_builtin(name) && !plain && !self.redirects.iter().any(|r| r.0 == *v);
-            if written && (is_kind(name) || fixed_name(name) != name || matches!(name, b"meter" | b"liter" | b"Celsius")) {
+            if written && (like_kind(name) || fixed_name(name) != name) {
                 bail!();
             }
             // `mark` 3: has a definition of its own.

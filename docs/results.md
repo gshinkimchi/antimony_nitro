@@ -21,7 +21,7 @@ Measured on 2026-12-25 on an Apple M5 Pro with macOS 26. "Original" is the offic
 | 1063 | 4.57 s | 4.25 ms | 1,074× | 4.58 s | 4.09 ms | 1,120× |
 | **All ten** | **19.48 s** | **18.41 ms** | **1,058×** | **13.30 s** | **16.84 ms** | **790×** |
 
-In both directions together, that is 32.78 s against 35.3 ms: **930 times faster**.
+In both directions together, that is 32.78 s against 35.3 ms: **930 times faster**. This was measured with the first published version of this fork. The current one gives the same within 2%.
 
 So SBML to Antimony is more than 1,000 times faster for these models as a whole, and Antimony to SBML is not.
 
@@ -31,15 +31,17 @@ So SBML to Antimony is more than 1,000 times faster for these models as a whole,
 
 ## All of BioModels, SBML to Antimony
 
-The ten files of the benchmark use few of SBML's features. An earlier version of the fast path accepted those ten, but only 7 of the 1,075 SBML files of BioModels that were tried later. The others have notes, functions, units, older versions of SBML and so on, and got almost no faster. Now it accepts 877 of them. The best of up to three runs for each file:
+The ten files of the benchmark use few of SBML's features. An earlier version of the fast path accepted those ten, but only 7 of the 1,075 SBML files of BioModels that were tried later. The others have notes, functions, units, older versions of SBML and so on, and got almost no faster. Now it accepts 992 of them, 115 more than the first published version of this fork. The best of up to three runs for each file:
 
 | Files | Number | Original | Fork | All together | Median file |
 |---|---:|---:|---:|---:|---:|
-| Taken by the fast path | 877 | 49.4 s | 0.14 s | 341× | 117× |
-| Left to the C++ code | 198 | 8.6 s | 6.3 s | 1.4× | 1.4× |
-| All | 1,075 | 58.0 s | 6.4 s | 9× | 105× |
+| Taken by the fast path | 992 | 53.1 s | 0.17 s | 318× | 117× |
+| Left to the C++ code | 83 | 6.1 s | 2.7 s | 2.3× | 1.4× |
+| All | 1,075 | 59.2 s | 2.8 s | 21× | 113× |
 
-The files that are left to the C++ code have, for example, errors that libSBML reports, or features that the fast path does not know.
+The first published version needed 6.4 s for all of them. The 115 files that are new in the fast path take 0.02 s there, and 1.6 s with the C++ code of this fork.
+
+The files that are left to the C++ code have, for example, errors that libSBML reports, or features that the fast path does not know, such as layouts. They are few, but take 94% of the time that is left. So the next large gain for a whole collection is not in the fast path itself, but in accepting more files or in the C++ code.
 
 ## The models in this repository
 
@@ -47,15 +49,15 @@ The best of up to five runs (`benchmark/small.py`):
 
 | Models | Number | Original | Fork | All together | Median model |
 |---|---:|---:|---:|---:|---:|
-| BioModels, Antimony to SBML | 1,180 | 54.6 s | 3.3 s | 16× | 271× |
-| — taken by the fast path | 1,128 | 30.1 s | 0.07 s | 418× | 274× |
-| — left to the C++ code | 52 | 24.5 s | 3.3 s | 7.5× | 1.1× |
-| All, Antimony to SBML | 1,799 | 55.5 s | 3.8 s | 14× | 255× |
-| All, SBML to Antimony | 512 | 1.01 s | 0.65 s | 1.6× | 1.4× |
+| BioModels, Antimony to SBML | 1,180 | 54.9 s | 3.3 s | 17× | 276× |
+| — taken by the fast path | 1,128 | 30.4 s | 0.07 s | 425× | 279× |
+| — left to the C++ code | 52 | 24.6 s | 3.2 s | 7.6× | 1.2× |
+| All, Antimony to SBML | 1,799 | 55.8 s | 3.8 s | 15× | 259× |
+| All, SBML to Antimony | 512 | 1.00 s | 0.63 s | 1.6× | 1.5× |
 
-One model, BioModel 1065, takes 21.8 s of the original's time and 2 to 3 s of the fork's. 18 of the 2,311 models took longer than with the original, by 7% at most.
+One model, BioModel 1065, takes 21.9 s of the original's time and 1.5 s of the fork's. 10 of the 2,311 models took longer than with the original, most by less than 4% and two by about 23%. The three slowest of these were timed again, 30 times each, and then none took longer.
 
-The last row consists mostly of short test files for rare features, such as submodels, layouts and uncertainties. The fast path took 148 of them, which were 220 times faster. The other 364 went through the C++ code and were 1.2 times faster.
+The last row consists mostly of short test files for rare features, such as submodels, layouts and uncertainties. The fast path took 146 of them, which were 230 times faster. The other 366 went through the C++ code and were 1.2 times faster.
 
 ## Layouts
 
@@ -82,7 +84,7 @@ Yes, for everything that was tested, except for the errors of the original that 
 | SBML Test Suite, all versions of each case | about 33,000 | 0 |
 | Random models and random edits, both directions | about 300,000 | 0 |
 | Every SBO term, unit, type of number and kind of name, in every place (`benchmark/tables.py`) | about 52,000 | 0 |
-| Random sequences of calls: loads, errors, `revertTo`, `clearPreviousLoads`, settings and all other functions (`benchmark/sequences.py`) | 24,000 | 0 |
+| Random sequences of calls: loads, errors, `revertTo`, `clearPreviousLoads`, settings and all other functions (`benchmark/sequences.py`) | 41,000 | 0 |
 
 For `revertTo`, about 2,300 models were also compared with what the original gives directly after loading them: no differences.
 
@@ -92,9 +94,18 @@ One group was left out of the last column: for about 60 models, an output differ
 
 For another 1,538 models, the ways to load and save were compared too: files with other line ends, encodings or no final line end, and each of the settings.
 
-**The fast path against the C++ code of this fork.** The fast path must write the same bytes, or leave the model alone. More than 4 million models were tried, among them 800,000 with one systematic change to a real SBML file: an element moved, renamed or repeated, a namespace moved, an attribute with another value. The 24,000 sequences of calls are the same too.
+**The fast path against the C++ code of this fork.** The fast path must write the same bytes, or leave the model alone. More than 4 million models were tried, among them 800,000 with one systematic change to a real SBML file: an element moved, renamed or repeated, a namespace moved, an attribute with another value. More than 600,000 others have each word in the source code of Antimony, and of the mathematics of libSBML, as the name of everything that can have one (`benchmark/names.py`), and 90,000 are random models with rarer features of SBML (`benchmark/random_sbml.py`); for these, the text was compared with that of the original package. The 41,000 sequences of calls are the same too.
 
-These tests did find errors of this fork, and they are fixed. The most important ones: the fast path chose the wrong arrow for two SBO terms, accepted a model with an annotation that libSBML rejects, the C++ code dropped the functions of some Level 2 models with wrong units, and `clearPreviousLoads` kept a model that the C++ code had loaded since the previous call. Each has a test now, or a row in the tables. More errors may still be found with models that are unlike all of these. In that case, please report them.
+These tests did find errors of this fork, and they are fixed. The most important ones: the fast path chose the wrong arrow for two SBO terms, accepted a model with an annotation that libSBML rejects, the C++ code dropped the functions of some Level 2 models with wrong units, and `clearPreviousLoads` kept a model that the C++ code had loaded since the previous call. Each has a test now, or a row in the tables.
+
+The first published version of this fork (commit dee52fdc) still had these errors, which are fixed since:
+
+- It accepted Level 2 notes with an `<html>` that has no head, title or body, and a unit named like a unit of SBML in other letters, such as `celsius` or `Mole`. The original gives an error for these.
+- It accepted the unit `avogadros` and names that contain `truncatedNormal`, `truncatedPoisson`, `truncatedExponential` or `truncatedGamma`, which the original cannot read. It also accepted the name `__main`, and functions called `asinh`, `lambda`, `vector` or `selector`, which are names that Antimony or libSBML use themselves.
+- Lists with code blocks inside `<pre>` in notes had other line breaks.
+- After `revertTo`, the warnings of the last model that was loaded were lost.
+
+More errors may still be found with models that are unlike all of these. In that case, please report them.
 
 **Antimony's own tests** all pass, with and without the fast path.
 

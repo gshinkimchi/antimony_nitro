@@ -22,12 +22,15 @@ python layout.py 300
 
 ## Same output
 
-Random edits of the models in this repository, random new models, and random edits of SBML files:
+Random edits of the models in this repository, random new models, random edits of SBML files, and every word of the source code as a name:
 
 ```bash
 python mutate.py OUTDIR COUNT SEED
 python generate.py OUTDIR COUNT SEED
 python mutate_sbml.py OUTDIR COUNT SEED
+python random_sbml.py SEED COUNT DIR && MODELS=DIR python mutate_sbml.py OUTDIR 0 SEED
+python names.py DIR SEED .ant && MODELS=DIR python mutate.py OUTDIR 0 SEED
+python names.py DIR SEED .xml && MODELS=DIR python mutate_sbml.py OUTDIR 0 SEED
 ```
 
 Each writes the models and what the reference makes of them. The Rust tool then compares:
@@ -35,8 +38,10 @@ Each writes the models and what the reference makes of them. The Rust tool then 
 ```bash
 cd ../fast && cargo build --release
 ./target/release/antimony-fast --check OUTDIR/list.tsv
-./target/release/antimony-fast --from-sbml --check OUTDIR/list.tsv   # for mutate_sbml.py
+./target/release/antimony-fast --from-sbml --check OUTDIR/list.tsv   # for SBML files
 ```
+
+With `SPLIT=40` in its environment, the Rust tool also cuts these small files into parts for several cores.
 
 `N wrong` must be 0. For SBML, use this fork built with `-DWITH_RUST_FAST_PATH=OFF` as the reference, because the C++ code of the fork fixes a few errors of the original.
 
@@ -60,6 +65,10 @@ PYTHONPATH=PKG python sequences.py OUT SEED 8000 # random sequences of calls of 
 ```
 
 Run the last three with each package, and compare with `diff`.
+
+## An installation
+
+`python check_install.py` loads and converts a few models with the installed package, among them one for the C++ code and one with an error.
 
 ## Other models
 

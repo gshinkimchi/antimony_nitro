@@ -11,6 +11,7 @@
 use crate::bail;
 use crate::lex::*;
 use crate::model::*;
+use crate::names::*;
 use crate::sbml::*;
 use std::mem::MaybeUninit;
 use std::ops::Range;
@@ -202,7 +203,7 @@ impl Model {
     /// Reads as many items of the list number `at`, whose start tag was read
     /// last, as it can. The caller goes on from there. False if it read none.
     pub fn read_split(&mut self, at: usize) -> R<bool> {
-        if !large(self.n - self.pos) {
+        if self.alone || !large(self.n - self.pos) {
             return Ok(false);
         }
         let starts = self.parts(at);
@@ -216,8 +217,9 @@ impl Model {
             w.read_part(at, starts.get(i + 1).copied()).is_ok()
         });
         let good = good.iter().take_while(|g| **g).count();
-        // What `join` has added stays, so there is no other way if it fails.
+        // What `join` has added stays, so if it fails all has to be read again.
         let joined = self.join(&pool[..good]);
+        self.alone = joined.is_err();
         self.pool = pool;
         joined.map(|_| good > 0)
     }

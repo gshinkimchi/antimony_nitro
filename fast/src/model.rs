@@ -250,7 +250,7 @@ pub struct Ann {
     pub html: Str,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Creator {
     pub single: bool,
     pub family: Str,
@@ -439,6 +439,8 @@ pub struct Model {
     pub md: Vec<u8>,
     /// Workers of `split`, kept for their buffers.
     pub pool: Vec<Model>,
+    /// Not to have workers, as what they found did not fit together.
+    pub alone: bool,
     pub ahead: Ahead,
 }
 
@@ -590,6 +592,23 @@ impl Model {
             self.extra.truncate(keep);
         }
         id
+    }
+
+    /// Gives a symbol a name that none has yet. The old one is free again.
+    pub fn rename(&mut self, s: u32, name: &[u8]) -> R<()> {
+        let new = self.syms.len() as u32;
+        if self.intern_new(name) != new || self.syms[new as usize].kind != T_WORD {
+            bail!();
+        }
+        let x = self.syms.pop().unwrap();
+        let mask = self.table.len() - 1;
+        let mut i = x.hash as usize & mask;
+        while self.table[i] != new + 1 {
+            i = (i + 1) & mask;
+        }
+        self.table[i] = s + 1;
+        self.syms[s as usize] = Sym { qual: self.syms[s as usize].qual, var: self.syms[s as usize].var, ..x };
+        Ok(())
     }
 }
 

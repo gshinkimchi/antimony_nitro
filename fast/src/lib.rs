@@ -4,6 +4,7 @@
 //! anything that they are not sure to treat exactly as libAntimony does, and
 //! the caller then falls back to the C++ implementation.
 
+pub mod annotation;
 pub mod antimony;
 pub mod fbc;
 pub mod finish;
@@ -12,6 +13,7 @@ pub mod lex;
 pub mod markdown;
 pub mod mathml;
 pub mod model;
+pub mod names;
 pub mod notes;
 pub mod num;
 pub mod parse;
@@ -37,8 +39,10 @@ impl Model {
     /// Reads SBML, for `antimony`.
     pub fn load_sbml(&mut self, text: &[u8]) -> R<()> {
         // XML has only one kind of line end.
+        let mut t = Vec::new();
+        let mut text = text;
         if self.reset(text)? {
-            let mut t = Vec::with_capacity(text.len());
+            t.reserve(text.len());
             for (i, c) in text.iter().enumerate() {
                 match c {
                     b'\r' if text.get(i + 1) == Some(&b'\n') => {}
@@ -46,9 +50,16 @@ impl Model {
                     c => t.push(*c),
                 }
             }
-            self.reset(&t)?;
+            text = &t;
+            self.reset(text)?;
         }
-        self.read_sbml()?;
+        self.alone = false;
+        let mut read = self.read_sbml();
+        if read.is_err() && self.alone {
+            self.reset(text)?;
+            read = self.read_sbml();
+        }
+        read?;
         self.check_sbml()?;
         self.replay()?;
         self.c_name = [self.b(self.id), b"\0"].concat();

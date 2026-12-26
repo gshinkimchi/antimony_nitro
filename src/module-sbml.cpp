@@ -1,3 +1,5 @@
+#include <memory>
+#include <unordered_set>
 #include "module.h"
 #include "kineticLawWrapper.h"
 #include "sbml/Model.h"
@@ -150,7 +152,33 @@ void SetVarWithEvent(Variable* var, const Event* event, Module* module, vector<s
   module->TranslateRulesAndAssignmentsTo(event, var);
 }
 
-string GetNewIDForLocalParameter(const SBase* lp)
+// All ids in a model.  Model::getElementBySId visits every element to say that there is no such id.
+class IdCollector : public ElementFilter
+{
+public:
+  unordered_set<string> ids;
+  IdCollector(Model* model)
+  {
+    delete model->getAllElements(this);
+  }
+  virtual bool filter(const SBase* element)
+  {
+    ids.insert(element->getId());
+    ids.insert(element->getIdAttribute());
+    return false;
+  }
+};
+
+static SBase* FindElement(const Model* model, const string& id, const IdCollector* known)
+{
+  if (known != NULL && known->ids.count(id) == 0) {
+    assert(const_cast<Model*>(model)->getElementBySId(id) == NULL);
+    return NULL;
+  }
+  return const_cast<Model*>(model)->getElementBySId(id);
+}
+
+string GetNewIDForLocalParameter(const SBase* lp, const IdCollector* known = NULL)
 {
   if (lp==NULL) {
     assert(false);
@@ -175,12 +203,12 @@ string GetNewIDForLocalParameter(const SBase* lp)
     rxnname = "_J" + SizeTToString(rxnnum);
   }
   string lpid = rxnname + "_" + lp->getId();
-  SBase* shadow = const_cast<Model*>(model)->getElementBySId(lpid);
+  SBase* shadow = FindElement(model, lpid, known);
   size_t snum = 0;
   while (shadow != NULL) {
     lpid = rxnname + "_" + lp->getId() + SizeTToString(snum);
     snum++;
-    shadow = const_cast<Model*>(model)->getElementBySId(lpid);
+    shadow = FindElement(model, lpid, known);
   }
   return lpid;
 }
@@ -1463,6 +1491,7 @@ void Module::LoadSBML(Model* sbml)
   }
 
   //Reactions
+  unique_ptr<IdCollector> ids;
   for (unsigned int rxn = 0; rxn < sbml->getNumReactions(); rxn++) {
     const Reaction* reaction = sbml->getReaction(rxn);
     sbmlname = getNameFromSBMLObject(reaction, "_J");
@@ -1624,7 +1653,10 @@ void Module::LoadSBML(Model* sbml)
 
         //ateate a new variable with a new name:
         vector<string> fullname;
-        sbmlname = GetNewIDForLocalParameter(localparam);
+        if (!ids && (mplugin == NULL || mplugin->getNumSubmodels() == 0)) {
+          ids.reset(new IdCollector(sbml));
+        }
+        sbmlname = GetNewIDForLocalParameter(localparam, ids.get());
         fullname.push_back(sbmlname);
         Variable* localvar = AddOrFindVariable(&sbmlname);
         localvar->ReadAnnotationFrom(localparam);

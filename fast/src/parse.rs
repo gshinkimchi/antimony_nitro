@@ -241,6 +241,10 @@ impl Model {
             bail!();
         }
         let sym = self.tk.v;
+        // libSBML has functions of these names.
+        if matches!(self.sym_name(sym), b"asinh" | b"lambda" | b"vector" | b"selector") {
+            bail!();
+        }
         self.next()?;
         if self.tk.k != b'(' {
             bail!();

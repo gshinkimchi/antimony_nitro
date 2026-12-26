@@ -51,7 +51,7 @@ fn precedence(op: u8, n: u16) -> u8 {
         N_POW => 7,
         N_NOT => 6,
         N_MINUS if n == 1 => 6,
-        N_TIMES | N_DIV => 5,
+        N_TIMES | N_DIV | N_MOD => 5,
         N_PLUS | N_MINUS => 4,
         N_EQ..=N_GE => 3,
         N_AND | N_OR => 2,
@@ -534,10 +534,11 @@ impl<'a> Writer<'a> {
     }
 
     fn terms(&mut self, i: Info, open: &mut bool, title: bool, name: impl Fn(&mut Self)) {
-        const MODEL: [&str; 5] = ["model_source", "publication", "origin", "isInstanceOf", "hasInstance"];
-        const BIOL: [&str; 13] = [
+        const MODEL: [&str; 6] =
+            ["model_source", "publication", "origin", "isInstanceOf", "hasInstance", "unknown_model_qual"];
+        const BIOL: [&str; 14] = [
             "identity", "hasPart", "isPartOf", "isVersionOf", "hasVersion", "isHomologTo", "isDescribedBy",
-            "isEncodedBy", "encodes", "occursIn", "hasProperty", "isPropertyOf", "hasTaxon",
+            "isEncodedBy", "encodes", "occursIn", "hasProperty", "isPropertyOf", "hasTaxon", "unknown_biological_qual",
         ];
         let m = self.m;
         let all = &m.sb.terms[i.t0 as usize..i.t1 as usize];
@@ -551,16 +552,19 @@ impl<'a> Writer<'a> {
                     put!(self, b"\n");
                 }
                 let from = self.o.len();
-                put!(self, self.indent);
+                let term = if biol { BIOL[(qual - Q_BIOL) as usize] } else { MODEL[qual as usize] };
+                // Antimony could not read them again.
+                let start = if term.starts_with("unknown") { "//" } else { "" };
+                put!(self, start, self.indent);
                 name(self);
                 self.o.push(b' ');
-                put!(self, if biol { BIOL[(qual - Q_BIOL) as usize] } else { MODEL[qual as usize] });
+                put!(self, term);
                 self.o.push(b' ');
                 let column = self.o.len() - from;
                 for (k, r) in m.res[r0 as usize..r1 as usize].iter().enumerate() {
                     if k > 0 {
-                        put!(self, b",\n");
-                        self.o.resize(self.o.len() + column, b' ');
+                        put!(self, b",\n", start);
+                        self.o.resize(self.o.len() + column - start.len(), b' ');
                     }
                     put!(self, b"\"", m.b(*r), b"\"");
                 }
@@ -608,10 +612,27 @@ impl<'a> Writer<'a> {
                 [("givenName", c.given), ("familyName", c.family), ("organization", c.org), ("email", c.email)]
             {
                 if s.len > 0 {
-                    put!(self, self.indent, format!("model creator{}.{what} \"", i + 1), m.b(s), b"\"\n");
+                    put!(self, self.indent, format!("model creator{}.{what} ", i + 1));
+                    self.quoted(m.b(s));
                 }
             }
         }
+    }
+
+    /// `quoteText`, and the end of the line.
+    fn quoted(&mut self, t: &[u8]) {
+        if t.contains(&b'\n') {
+            put!(self, b"```\n", t, b"\n```\n");
+            return;
+        }
+        self.o.push(b'"');
+        for c in t {
+            if *c == b'"' {
+                self.o.push(b'\\');
+            }
+            self.o.push(*c);
+        }
+        put!(self, b"\"\n");
     }
 
     fn notes(&mut self, items: Range<usize>) {
@@ -698,6 +719,7 @@ impl<'a> Writer<'a> {
             N_TIMES => self.infix(n, b"*"),
             N_MINUS => self.infix(n, b" - "),
             N_DIV => self.infix(n, b"/"),
+            N_MOD => self.infix(n, b"%"),
             N_POW => self.infix(n, b"^"),
             N_AND => self.infix(n, b" && "),
             N_OR => self.infix(n, b" || "),
@@ -760,7 +782,7 @@ impl<'a> Writer<'a> {
         let k = &self.m.nodes[c as usize];
         let (pp, cp) = (precedence(p.op, p.n), precedence(k.op, k.n));
         let unary = |n: &Node| n.op == N_NOT || (n.op == N_MINUS && n.n == 1);
-        let logical = |op: u8| matches!(op, N_AND | N_OR | N_XOR | N_NOT | N_EQ..=N_GE);
+        let logical = |op: u8| matches!(op, N_AND | N_OR | N_XOR | N_NOT | N_EQ..=N_GE | N_MOD);
         let grouped = if cp == 8 {
             false
         } else if unary(p) && unary(k) && p.op != k.op {

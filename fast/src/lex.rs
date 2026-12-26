@@ -26,6 +26,9 @@ pub const K_MAXIMIZE: u32 = 17;
 pub const K_MINIMIZE: u32 = 18;
 pub const K_GENE: u32 = 19;
 /// Words of constructs that only the C++ implementation handles.
+/// Not a word of Antimony, but a name that only the C++ code gets like the
+/// original. `__main` is the module that all else is in.
+pub const K_ODD: u32 = 98;
 pub const K_OTHER: u32 = 99;
 
 /// Node operations. Those from `N_PLUS` to `N_LAST_SIMPLE` have an element
@@ -49,6 +52,8 @@ pub const N_PIECEWISE: u8 = 15;
 pub const N_DELAY: u8 = 16;
 pub const N_LOG: u8 = 17;
 pub const N_ROOT: u8 = 18;
+/// Only from SBML, where it is a long `piecewise`.
+pub const N_MOD: u8 = 19;
 pub const N_PLUS: u8 = 20;
 pub const N_TIMES: u8 = 21;
 pub const N_MINUS: u8 = 22;
@@ -150,6 +155,8 @@ fn special(b: &[u8]) -> (u8, u8) {
         b"time" => c(N_TIME),
         // Only as plain values; Antimony reads its own `INF` and `NaN` as names.
         b"INF" | b"NaN" => kw(K_OTHER),
+        // As a unit, it loses its `s`, and is a number then.
+        b"avogadros" => kw(K_ODD),
         b"inf" | b"infinity" => c(N_INF),
         b"nan" | b"NAN" | b"notanumber" => c(N_NAN),
         b"sqrt" => f(F_SQRT),
@@ -192,11 +199,20 @@ fn special(b: &[u8]) -> (u8, u8) {
     }
 }
 
+/// `truncatedDistribToSBML` replaces these also in the middle of a name.
+fn odd(b: &[u8]) -> bool {
+    let words: [&[u8]; 4] = [b"truncatedNormal", b"truncatedPoisson", b"truncatedExponential", b"truncatedGamma"];
+    words.iter().any(|w| b.len() > w.len() && b.windows(w.len()).any(|x| x == *w))
+}
+
 /// What a word is, from its spelling alone.
 #[inline]
 pub fn classify(b: &[u8]) -> (u8, u8) {
     // Every special word is made of letters, except `log10`, and is short.
     let last = b[b.len() - 1];
+    if (b.len() > 14 && odd(b)) || b == b"__main" {
+        return (T_KW, K_ODD as u8);
+    }
     if b.len() < 2 || b.len() > 20 || b.contains(&b'_') || (last.is_ascii_digit() && last != b'0') {
         return (T_WORD, 0);
     }

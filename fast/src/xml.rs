@@ -114,6 +114,26 @@ pub fn find3(t: &[u8], mut i: usize, a: u8, b: u8, c: u8) -> usize {
 }
 
 impl Model {
+    pub fn tag(&self) -> &[u8] {
+        self.b(self.x.name)
+    }
+
+    /// The next child must be `name`.
+    pub fn expect(&mut self, name: &[u8]) -> R<()> {
+        if !self.child()? || self.tag() != name {
+            bail!();
+        }
+        Ok(())
+    }
+
+    /// The only attribute of the tag read last, which must be `name`.
+    pub fn sole_attr(&self, name: &[u8]) -> R<Str> {
+        match &self.x.attrs[..] {
+            [a] if self.b(a.name) == name => Ok(a.val),
+            _ => bail!(),
+        }
+    }
+
     /// Past the XML declaration.
     pub fn xml_start(&mut self) -> R<()> {
         self.pos = 0;

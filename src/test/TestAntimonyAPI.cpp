@@ -1437,6 +1437,22 @@ TEST(AntimonyAPI, revertToHierarchicalModel)
   freeAll();
 }
 
+// The warnings are those of the last load, also after going back to a model.
+TEST(AntimonyAPI, revertToKeepsWarnings)
+{
+  clearPreviousLoads();
+  long first = loadAntimonyString("S1->S2; k*S1; k=1; S1=2");
+  ASSERT_NE(first, -1) << getLastError();
+  ASSERT_NE(loadAntimonyString("const x; x := 3"), -1) << getLastError();
+  std::string warnings = getWarnings();
+  ASSERT_TRUE(revertTo(first));
+  ASSERT_NE(getWarnings(), (char*)NULL);
+  EXPECT_EQ(warnings, getWarnings());
+  EXPECT_NE(std::string(getAntimonyString(NULL)).find(warnings.substr(0, 20)), std::string::npos);
+  clearPreviousLoads();
+  freeAll();
+}
+
 // Every model but the last in a file used to lose these.
 TEST(AntimonyAPI, settingsOfEarlierModels)
 {
