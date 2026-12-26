@@ -362,3 +362,16 @@ TEST(AntimonyHierarchy, test_multi_init_overrides)
 {
   compareFileHierarchy("multi_init_overrides");
 }
+
+//The species of the main model is in another compartment than the one it replaces.
+TEST(AntimonyHierarchy, test_replaced_species_compartment)
+{
+  const string model = "model sub()\n  compartment C = 1;\n  species S in C;\n  S = 3;\nend\n"
+    "model *top()\n  A: sub();\n  compartment D = 10;\n  species S in D;\n  A.S is S;\n  S = 5;\nend\n";
+  ASSERT_NE(loadAntimonyString(model.c_str()), -1) << getLastError();
+  const string sbml = getSBMLString(NULL), text = getAntimonyString(NULL);
+  EXPECT_TRUE(sbml.find("<species id=\"S\" compartment=\"D\"") != string::npos) << sbml;
+  ASSERT_NE(loadAntimonyString(text.c_str()), -1) << getLastError();
+  EXPECT_EQ(getSBMLString(NULL), sbml) << text;
+  freeAll();
+}

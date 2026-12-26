@@ -340,7 +340,7 @@ string AntimonyConstraint::ToStringDelimitedBy(std::string cc) const
   }
 
   if (m_isSetInitialValue) {
-    retval << m_initialValue;
+    retval << DoubleToString(m_initialValue);
   }
   else if (!m_initialVariable.empty()) {
     retval << ToStringFromVecDelimitedBy(m_initialVariable, cc);
@@ -393,9 +393,7 @@ void AntimonyConstraint::calculateASTNode()
   if (m_type != constNONE) {
     if (rhs->getType() == ConstraintTypeToASTType(m_type) && rhs->getType() != AST_RELATIONAL_NEQ) {
       if (IsSetInitialValue()) {
-        stringstream valstr;
-        valstr << GetInitialValue();
-        ASTNode* val = parseStringToASTNode(valstr.str());
+        ASTNode* val = parseStringToASTNode(DoubleToString(GetInitialValue()));
         rhs->insertChild(0, val);
       }
       else if (IsSetInitialVariable()) {
@@ -412,9 +410,7 @@ void AntimonyConstraint::calculateASTNode()
       m_astnode = new ASTNode(AST_LOGICAL_AND);
       ASTNode* newfirst = new ASTNode(ConstraintTypeToASTType(m_type));
       if (IsSetInitialValue()) {
-        stringstream valstr;
-        valstr << GetInitialValue();
-        ASTNode* val = parseStringToASTNode(valstr.str());
+        ASTNode* val = parseStringToASTNode(DoubleToString(GetInitialValue()));
         newfirst->addChild(val);
       }
       else if (IsSetInitialVariable()) {
@@ -432,9 +428,7 @@ void AntimonyConstraint::calculateASTNode()
     else {
       m_astnode = new ASTNode(ConstraintTypeToASTType(m_type));
       if (IsSetInitialValue()) {
-        stringstream valstr;
-        valstr << GetInitialValue();
-        ASTNode* val = parseStringToASTNode(valstr.str());
+        ASTNode* val = parseStringToASTNode(DoubleToString(GetInitialValue()));
         m_astnode->addChild(val);
       }
       else if (IsSetInitialVariable()) {
@@ -476,12 +470,10 @@ void setOneHalf(const Formula& formula, bool isLower, FbcReactionPlugin* fbrxn, 
     }
     //Otherwise, if it's a value, create a parameter and set the flux bound.  Assume that any parameter with the same ID will be something we created earlier, so that we don't flood the model with a bunch of variables that are all '0' or whatever.
     if (formula.IsDouble()) {
-        stringstream ss;
-        ss << formula.GetDouble();
-        string id = "fb_" + ss.str();
+        string id = "fb_" + DoubleToString(formula.GetDouble());
         replace(id.begin(), id.end(), '.', '_');
-        size_t neg = id.find('-');
-        if (neg != string::npos) {
+        id.erase(remove(id.begin(), id.end(), '+'), id.end());
+        for (size_t neg = id.find('-'); neg != string::npos; neg = id.find('-')) {
             id.replace(neg, 1, "neg_");
         }
         Parameter* param = model->getParameter(id);

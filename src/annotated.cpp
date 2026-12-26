@@ -69,6 +69,8 @@ bool Annotated::TransferAnnotationTo(SBase* sbmlobj, string metaid) const
       string notes = getNotesString();
       attemptedNotes = notes;
       if (notes[0] == '<') {
+          //Notes copied from an SBML file may have its namespace, which libSBML does not accept here.
+          notes = regex_replace(notes, regex("^<notes\\s+xmlns=\"http://www\\.sbml\\.org/sbml/[^\"]*\""), "<notes");
           int ret = sbmlobj->setNotes(notes, false);
           if (ret != libsbml::LIBSBML_OPERATION_SUCCESS) {
               ret = sbmlobj->setNotes(notes, true);

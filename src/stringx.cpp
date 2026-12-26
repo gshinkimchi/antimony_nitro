@@ -19,11 +19,14 @@ string SizeTToString(size_t number)
   return ostr.str();
 }
 
+//Six digits if that is all there is, and otherwise as many as a double has.
 string DoubleToString(double number)
 {
-  ostringstream ostr;
-  ostr << number;
-  return ostr.str();
+  ostringstream brief, full;
+  brief << number;
+  full.precision(15);
+  full << number;
+  return strtod(brief.str().c_str(), NULL) == strtod(full.str().c_str(), NULL) ? brief.str() : full.str();
 }
 
 string ToStringFromVecDelimitedBy(vector<string> name, std::string cc)

@@ -1466,9 +1466,7 @@ char* getNthRxnOrIntMthReactantOrProductStoichiometryString(const char* moduleNa
   if (stoichvar != NULL) {
     return getCharStar(stoichvar->GetNameDelimitedBy(g_registry.GetCC()).c_str());
   }
-  stringstream stoich;
-  stoich << rlist->GetStoichiometryFor(m);
-  return getCharStar(stoich.str().c_str());
+  return getCharStar(DoubleToString(rlist->GetStoichiometryFor(m)).c_str());
 }
 
 double* getNthRxnOrIntReactantOrProductStoichiometries(const char* moduleName, unsigned long n, bool reaction, bool reactant)

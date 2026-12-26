@@ -111,20 +111,10 @@ bool UnitElement::KindIsCanonical() const
   return (kind!=UNIT_KIND_INVALID && kind!=UNIT_KIND_METER);
 }
 
-//Six digits if that is all there is, and otherwise as many as a double has.
-static string ToExactString(double number)
-{
-  const string brief = DoubleToString(number);
-  ostringstream ret;
-  ret.precision(15);
-  ret << number;
-  return strtod(brief.c_str(), NULL) == strtod(ret.str().c_str(), NULL) ? brief : ret.str();
-}
-
 //The multiplier may be written with an exponent itself, which then includes the scale.
 static string ToFactor(double multiplier, long scale)
 {
-  string number = ToExactString(multiplier);
+  string number = DoubleToString(multiplier);
   if (scale == 0) {
     return number;
   }
@@ -148,7 +138,7 @@ string UnitElement::ToString() const
     if (needparens) {
       ret << ")";
     }
-    ret << "^" << ToExactString(m_exponent);
+    ret << "^" << DoubleToString(m_exponent);
     if (needparens) {
       return "(" + ret.str();
     }
@@ -169,7 +159,7 @@ string UnitElement::ToInvString() const
     if (needparens) {
       ret << ")";
     }
-    ret << "^" << ToExactString(-m_exponent);
+    ret << "^" << DoubleToString(-m_exponent);
     if (needparens) {
       return "(" + ret.str();
     }

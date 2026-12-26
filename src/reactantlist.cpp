@@ -142,9 +142,7 @@ string ReactantList::ToStringDelimitedBy(std::string cc) const
         retval += " ";
     }
     else if (get<0>(m_components[component]) != 1) {
-      stringstream charnum;
-      charnum << get<0>(m_components[component]);
-      retval += charnum.str();
+      retval += DoubleToString(get<0>(m_components[component]));
       retval += ' ';
     }
     //Species reference:

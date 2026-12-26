@@ -3,7 +3,7 @@
 use crate::bail;
 use crate::lex::*;
 use crate::model::*;
-use crate::num::fmt_g;
+use crate::num::exact;
 
 /// The unit kinds of SBML Level 3, without the aliases that Antimony renames.
 const KINDS: &[&[u8]] = &[
@@ -45,11 +45,6 @@ pub fn fixed_name(b: &[u8]) -> Vec<u8> {
     }
 }
 
-/// Written the way C++ streams write a double.
-fn short(v: f64) -> String {
-    fmt_g(v, 6)
-}
-
 impl UnitDef {
     fn times(&mut self, o: &UnitDef) {
         self.name.push(b'_');
@@ -66,7 +61,7 @@ impl UnitDef {
     }
 
     fn raise(&mut self, p: f64) {
-        self.name.extend_from_slice(short(p).as_bytes());
+        self.name.extend_from_slice(exact(p).as_bytes());
         self.auto = true;
         for e in &mut self.el {
             e.exp *= p;
@@ -74,7 +69,7 @@ impl UnitDef {
     }
 
     fn scale(&mut self, by: f64) -> R<()> {
-        let mut name = format!("_{}_", short(by)).into_bytes();
+        let mut name = format!("_{}_", exact(by)).into_bytes();
         name.extend_from_slice(&self.name);
         self.name = name;
         self.auto = true;

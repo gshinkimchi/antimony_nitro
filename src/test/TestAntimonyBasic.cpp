@@ -649,3 +649,33 @@ TEST(AntimonyBasic, test_formula_two_signs)
   EXPECT_NE(loadAntimonyString(text.c_str()), -1) << getLastError();
   freeAll();
 }
+
+TEST(AntimonyBasic, test_notes_quote_sbml)
+{
+  const string sbml = "<sbml xmlns=\"http://www.sbml.org/sbml/level2/version4\" level=\"2\" version=\"4\"><model id=\"m\"><notes><body xmlns=\"http://www.w3.org/1999/xhtml\">"
+    "<p>&lt;notes xmlns=\"http://www.sbml.org/sbml/level2/version4\"> &lt;body xmlns=\"http://www.w3.org/1999/xhtml\"> &lt;pre>A tumor&lt;/pre> &lt;/body> &lt;/notes></p></body></notes>"
+    "<listOfParameters><parameter id=\"x\" value=\"1\"/></listOfParameters></model></sbml>";
+  ASSERT_NE(loadSBMLString(sbml.c_str()), -1) << getLastError();
+  const string text = getAntimonyString(NULL);
+  ASSERT_NE(loadAntimonyString(text.c_str()), -1) << getLastError() << text;
+  EXPECT_TRUE(string(getSBMLString(NULL)).find("A tumor") != string::npos);
+  freeAll();
+}
+
+//Numbers with more than six digits, in all the places that are not formulas.
+TEST(AntimonyBasic, test_exact_numbers)
+{
+  const string model = "model *m()\n  J0: 4.3333333333 S1 + 0.33333333 S2 -> S3; k*S1\n  J1: S1 -> S2; k\n"
+    "  J0 < 1234.56789\n  J0 > -0.123456789\n  J2: S3 -> ; k*S3\n  J2 < 2e6\n  J1 < 1234.56712\n  J1 > -1.5e-05\n  0.123456789 < k\n  S1=1; S2=2; S3=3; k=1\nend\n";
+  ASSERT_NE(loadAntimonyString(model.c_str()), -1) << getLastError();
+  const string sbml = getSBMLString(NULL);
+  const string text = getAntimonyString(NULL);
+  EXPECT_TRUE(text.find("4.3333333333 S1 + 0.33333333 S2") != string::npos) << text;
+  const char* values[] = {"id=\"fb_2e06\" value=\"2000000\"", "1234.56789\"", "-0.123456789\"", "1234.56712\"", "-1.5e-05\"", " 0.123456789 "};
+  for (size_t v = 0; v < 6; v++) {
+    EXPECT_TRUE(sbml.find(values[v]) != string::npos) << values[v] << sbml;
+  }
+  ASSERT_NE(loadAntimonyString(text.c_str()), -1) << getLastError();
+  EXPECT_EQ(getSBMLString(NULL), sbml) << text;
+  freeAll();
+}
