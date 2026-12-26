@@ -96,6 +96,7 @@ void Registry::ClearModules()
   m_isfunction = false;
   //An error on the last line leaves this set, and the next model would seem empty.
   m_eof = false;
+  m_notesHaveReferences = false;
   string main = MAINMODULE;
   NewCurrentModule(&main);
 }

@@ -800,3 +800,24 @@ TEST(AntimonyErrors, rulesOfOneLevelOnly)
   setRemoveFunctionDefinitions(false);
   freeAll();
 }
+
+// Models with character references in their notes are checked in another way.  They must give the same messages
+// as others, and must not change how the models after them are checked.
+TEST(AntimonyErrors, characterReferencesInNotes)
+{
+  const string model = "J0: B -> n k1;; J1: S2 -> ;; geneProduct g2; k1 has 3. litre^-1;";
+  const string notes = "model notes \"&#x3b1;\"; ";
+  clearPreviousLoads();
+  EXPECT_EQ(loadAntimonyString(model.c_str()), -1);
+  const string error = getLastError();
+  EXPECT_NE(error.find("3 SBML error(s)"), string::npos) << error;
+  clearPreviousLoads();
+  EXPECT_EQ(loadAntimonyString((notes + model).c_str()), -1);
+  EXPECT_EQ(error, getLastError());
+  clearPreviousLoads();
+  EXPECT_NE(loadAntimonyString(notes.c_str()), -1) << getLastError();
+  clearPreviousLoads();
+  EXPECT_EQ(loadAntimonyString(model.c_str()), -1);
+  EXPECT_EQ(error, getLastError());
+  freeAll();
+}

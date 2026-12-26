@@ -4,7 +4,7 @@ sequence, to compare two builds with 'diff':
     PYTHONPATH=PKG python sequences.py OUT SEED COUNT [DETAILS_OF_ONE]
 
 DETAILS_OF_ONE prints the calls and results of that sequence.  'dead' is a crash or a time out.  Not called:
-getInteractionDividers, which returns the address of its result, and what README.md lists as different."""
+getInteractionDividers, which returns the address of its result, and what docs/fixes.md lists as different."""
 import hashlib, inspect, os, random, signal, subprocess, sys, tempfile
 import mutate
 

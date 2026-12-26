@@ -57,6 +57,7 @@ Module::Module(string name)
     m_sbmlNeedsLayout(false),
     m_messagesPending(0),
     m_messagesDimensionless(false),
+    m_messagesFBCStrict(true),
     m_libsbml_info(""),
     m_libsbml_warnings(""),
     m_hasFBC(false),
@@ -113,6 +114,7 @@ Module::Module(const Module& src, string newtopname, string modulename)
     m_sbmlNeedsLayout(false),
     m_messagesPending(0),
     m_messagesDimensionless(false),
+    m_messagesFBCStrict(true),
     m_libsbml_info(), //don't need this info for submodules--might be wrong anyway.
     m_libsbml_warnings(),
     m_hasFBC(src.m_hasFBC),
@@ -153,6 +155,7 @@ Module::Module(const Module& src)
     m_sbmlNeedsLayout(src.m_sbmlNeedsLayout),
     m_messagesPending(src.m_messagesPending),
     m_messagesDimensionless(src.m_messagesDimensionless),
+    m_messagesFBCStrict(src.m_messagesFBCStrict),
     m_messagesSBML(src.m_messagesSBML),
     m_libsbml_info(src.m_libsbml_info),
     m_libsbml_warnings(src.m_libsbml_warnings),
@@ -197,6 +200,7 @@ Module& Module::operator=(const Module& src)
   m_messagesPending = src.m_messagesPending;
   m_messagesSBML = src.m_messagesSBML;
   m_messagesDimensionless = src.m_messagesDimensionless;
+  m_messagesFBCStrict = src.m_messagesFBCStrict;
   m_libsbml_info = src.m_libsbml_info;
   m_libsbml_warnings = src.m_libsbml_warnings;
   m_hasFBC = src.m_hasFBC;
@@ -1601,28 +1605,28 @@ bool Module::Finalize()
     //Only test SBML on top-level modules.
     // Without submodels or ports, the hierarchical document says nothing the
     // plain one doesn't, but costs an extra flattening and validation (which
-    // reports every warning a second time).  So check the plain version, and
-    // only build the hierarchical one for its more complete error messages.
-    bool hierarchical = !m_exportlist.empty() || GetNumVariablesOfType(subModules, true) > 0;
-    // The automatic layout is left out too, except for aliases: placing those changes their ids, and
-    // adding them more than once repeats warnings.
-    bool aliases = m_autolayout.use && HasLayoutForAliases();
-    // The first document has character references in notes ("&#945;") as they are, and the next one has
-    // the characters instead.  So that must be the hierarchical one.
-    bool references = g_registry.GetNotesHaveReferences();
+    // reports every warning a second time).  So check the plain version without
+    // an automatic layout, and only build the complete one for its more complete
+    // error messages.  Exceptions:
+    // - Placing aliases changes their ids, and doing it more than once repeats warnings.
+    // - The first document has character references in notes ("&#945;") as they are, and the next one has the
+    //   characters instead.
+    bool complete = !m_exportlist.empty() || GetNumVariablesOfType(subModules, true) > 0
+      || (m_autolayout.use && HasLayoutForAliases()) || g_registry.GetNotesHaveReferences();
     bool strict = m_fbcIsStrict;
-    SBMLDocument* testdoc = CreateCheckedRoundTrip(hierarchical || aliases || references, aliases);
+    SBMLDocument* testdoc = CreateCheckedRoundTrip(complete);
     if (testdoc->getNumErrors(LIBSBML_SEV_ERROR)) {
       fixFBCStrictIfNeeded(testdoc);
     }
-    if (!aliases && (!hierarchical || m_sbmlNeedsLayout) && testdoc->getNumErrors(LIBSBML_SEV_ERROR) + testdoc->getNumErrors(LIBSBML_SEV_FATAL) > 0) {
+    if (!complete && testdoc->getNumErrors(LIBSBML_SEV_ERROR) + testdoc->getNumErrors(LIBSBML_SEV_FATAL) > 0) {
       delete testdoc;
       m_fbcIsStrict = strict;
-      testdoc = CreateCheckedRoundTrip(true, true);
+      testdoc = CreateCheckedRoundTrip(true);
     }
-    else if (!hierarchical && !aliases && !references) {
+    else if (!complete) {
       m_messagesPending = g_registry.GetUserFunctions().size() + 1;
       m_messagesDimensionless = g_registry.GetBareNumbersAreDimensionless();
+      m_messagesFBCStrict = strict;
     }
     if (testdoc->getNumErrors(LIBSBML_SEV_ERROR)) {
       fixFBCStrictIfNeeded(testdoc);
@@ -1689,11 +1693,12 @@ static SBMLDocument* ReadAndCheck(const string& sbml)
 
 // Write our SBML, read it back, and validate it.  Reading it back is what finds
 // errors (missing attributes, bad syntax) that checkConsistency alone doesn't.
-SBMLDocument* Module::CreateCheckedRoundTrip(bool comp, bool layout)
+// The complete document has the hierarchy and the automatic layout.
+SBMLDocument* Module::CreateCheckedRoundTrip(bool complete)
 {
   stringstream stream;
   SBMLWriter writer;
-  writer.writeSBML(GetSBML(comp, layout), stream);
+  writer.writeSBML(GetSBML(complete, complete), stream);
   return ReadAndCheck(stream.str());
 }
 
@@ -1705,6 +1710,9 @@ void Module::CompleteSBMLMessages()
   if (m_messagesSBML.empty()) return;
   SBMLDocument* testdoc = ReadAndCheck(m_messagesSBML);
   m_messagesSBML.clear();
+  if (m_hasFBC && testdoc->getNumErrors(LIBSBML_SEV_ERROR)) {
+    removeFBCStrictErrors(testdoc);
+  }
   removeBooleanErrors(testdoc);
   m_libsbml_info = "";
   m_libsbml_warnings = "";
@@ -1717,7 +1725,7 @@ void Module::CompleteSBMLMessages()
 void Module::KeepSBMLForMessages(bool change)
 {
   if (m_messagesPending == 0) return;
-  if (change && m_sbml.getModel() != NULL && m_messagesPending == g_registry.GetUserFunctions().size() + 1 && m_messagesDimensionless == g_registry.GetBareNumbersAreDimensionless()) {
+  if (change && m_sbml.getModel() != NULL && m_messagesFBCStrict == m_fbcIsStrict && m_messagesPending == g_registry.GetUserFunctions().size() + 1 && m_messagesDimensionless == g_registry.GetBareNumbersAreDimensionless()) {
     //PrepareForChange wants the same document.
     m_messagesPending = 0;
     DiscardSBML();
@@ -1739,7 +1747,9 @@ void Module::KeepSBMLForMessages(bool change)
   DiscardSBML();
   stringstream stream;
   SBMLWriter writer;
+  swap(m_fbcIsStrict, m_messagesFBCStrict);
   writer.writeSBML(GetSBML(true, true), stream);
+  swap(m_fbcIsStrict, m_messagesFBCStrict);
   m_messagesSBML = stream.str();
 
   g_registry.SetCheckContext(functions, dimensionless);
