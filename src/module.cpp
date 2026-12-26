@@ -2257,7 +2257,7 @@ string Module::GetAntimony(set<const Module*>& usedmods, bool funcsincluded, boo
       name += " in " + comp->GetNameDelimitedBy(cc);
     }
     if (m_uniquevars[var]->GetType() == varCompartment) {
-      if (!OrigIsAlreadyCompartment(m_uniquevars[var], origmap)) {
+      if (!OrigIsAlreadyCompartment(m_uniquevars[var], origmap) || !OrigIsAlreadyInCompartment(m_uniquevars[var], origmap)) {
         compartmentnames.push_back(name);
       }
     }
@@ -2267,7 +2267,7 @@ string Module::GetAntimony(set<const Module*>& usedmods, bool funcsincluded, boo
       if (isconst) {
         name = "$" + name;
       }
-      if (!OrigIsAlreadyConstSpecies(m_uniquevars[var], origmap, isconst, substOnly)) {
+      if (!OrigIsAlreadyConstSpecies(m_uniquevars[var], origmap, isconst, substOnly) || !OrigIsAlreadyInCompartment(m_uniquevars[var], origmap)) {
         if (m_uniquevars[var]->GetSubstOnly()) {
           substonly_speciesnames.push_back(name);
         }
@@ -3070,6 +3070,16 @@ bool Module::OrigIsAlreadyCompartment(const Variable* var, const map<const Varia
   return (origmapiter->second.GetType() == varCompartment);
 }
 
+//Whether 'var' is in the same compartment as in the submodel, or in none of its own.
+bool Module::OrigIsAlreadyInCompartment(const Variable* var, const map<const Variable*, Variable>& origmap) const
+{
+  if (!var->GetIsSetCompartment()) return true;
+  map<const Variable*, Variable >::const_iterator origmapiter = origmap.find(var);
+  if (origmapiter == origmap.end()) return false;
+  const Variable* comp = origmapiter->second.GetCompartment();
+  return comp != NULL && comp->GetIsEquivalentTo(var->GetCompartment());
+}
+
 bool Module::OrigIsAlreadyConstSpecies(const Variable* var, const map<const Variable*, Variable>& origmap, bool isconst, bool substOnly) const
 {
   map<const Variable*, Variable >::const_iterator origmapiter = origmap.find(var);
@@ -3549,8 +3559,7 @@ bool Module::SetAutoLayout(const string* argument, const double& value)
     if (type == "none") {
         return true;
     }
-    stringstream val;
-    val << value;
+    const string val = DoubleToString(value);
     if (type == "bool") {
         if (value == 0.0) {
             string isfalse = "false";
@@ -3560,11 +3569,11 @@ bool Module::SetAutoLayout(const string* argument, const double& value)
             string istrue = "true";
             return SetAutoLayout(argument, &istrue);
         }
-        g_registry.SetError("Unable to set autolayout." + *argument + " to '" + val.str() + "': you must set it to 'true' or 'false'.");
+        g_registry.SetError("Unable to set autolayout." + *argument + " to '" + val + "': you must set it to 'true' or 'false'.");
         return true;
     }
     if (type == "idlist") {
-        g_registry.SetError("Unable to set autolayout." + *argument + " to '" + val.str() + "':  you must set it to a list of IDs in brackets (i.e. '[S1, S2]').");
+        g_registry.SetError("Unable to set autolayout." + *argument + " to '" + val + "':  you must set it to a list of IDs in brackets (i.e. '[S1, S2]').");
         return true;
     }
     //if (CaselessStrCmp(true, *argument, "stiffness")) {
@@ -3733,18 +3742,17 @@ bool Module::SetLayout(const string* argument, const double& value)
     if (type == "none") {
         return true;
     }
-    stringstream val;
-    val << value;
+    const string val = DoubleToString(value);
     if (type == "color") {
-        g_registry.SetError("Unable to set layout." + *argument + " to '" + val.str() + "': you must set it to a color.");
+        g_registry.SetError("Unable to set layout." + *argument + " to '" + val + "': you must set it to a color.");
         return true;
     }
     if (type == "idlist") {
-        g_registry.SetError("Unable to set layout." + *argument + " to '" + val.str() + "':  you must set it to a list of IDs in brackets (i.e. '[S1, S2]').");
+        g_registry.SetError("Unable to set layout." + *argument + " to '" + val + "':  you must set it to a list of IDs in brackets (i.e. '[S1, S2]').");
         return true;
     }
     if (type == "numlist") {
-        g_registry.SetError("Unable to set layout." + *argument + " to '" + val.str() + "': you must set it to a list of numbers in brackets (i.e. '[500, 800]').");
+        g_registry.SetError("Unable to set layout." + *argument + " to '" + val + "': you must set it to a list of numbers in brackets (i.e. '[500, 800]').");
         return true;
     }
     if (CaselessStrCmp(true, *argument, "height")) {
@@ -3755,7 +3763,7 @@ bool Module::SetLayout(const string* argument, const double& value)
     }
     else if (CaselessStrCmp(true, *argument, "depth")) {
         //m_layout.depth = value;
-        g_registry.SetError("Unable to set layout." + *argument + " to '" + val.str() + "': Antimony does not currently support 3D layouts.");
+        g_registry.SetError("Unable to set layout." + *argument + " to '" + val + "': Antimony does not currently support 3D layouts.");
         return true;
     }
     //Otherwise, it's a legal layout_type

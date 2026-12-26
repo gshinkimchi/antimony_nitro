@@ -3,7 +3,7 @@
 use crate::lex::*;
 use crate::mathml::NAMES;
 use crate::model::*;
-use crate::num::fmt_g;
+use crate::num::exact;
 use crate::parse::Q_BIOL;
 use crate::sbml::{Info, Term};
 use crate::split::{self, Pieces};
@@ -57,12 +57,6 @@ fn precedence(op: u8, n: u16) -> u8 {
         N_AND | N_OR => 2,
         _ => 8,
     }
-}
-
-/// Six digits if that is all there is, and otherwise as many as a double has.
-fn exact(v: f64) -> String {
-    let (brief, full) = (fmt_g(v, 6), fmt_g(v, 15));
-    if brief.parse::<f64>() == full.parse::<f64>() { brief } else { full }
 }
 
 impl<'a> Writer<'a> {
@@ -307,7 +301,7 @@ impl<'a> Writer<'a> {
                 if t.len() <= 6 {
                     put!(self, t);
                 } else {
-                    put!(self, fmt_g(std::str::from_utf8(t).unwrap().parse().unwrap(), 6));
+                    put!(self, exact(std::str::from_utf8(t).unwrap().parse().unwrap()));
                 }
                 self.o.push(b' ');
             }

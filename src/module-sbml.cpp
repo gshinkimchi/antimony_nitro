@@ -3596,12 +3596,15 @@ static bool IsAlsoUsedAsUnit(Model* model, const SBase* element, const string& i
     return text.find("nits" + quoted) != string::npos || text.find("kind" + quoted) != string::npos;
 }
 
-static string UnusedName(Model* model, string name)
+//Adds '_' to the name of the element until nothing else has that name.
+static string UnusedName(Model* model, const SBase* element)
 {
-    while (model->getElementBySId(name) != NULL) {
-        name += "_";
-    }
-    return name;
+  string name = element->getIdAttribute() + "_";
+  const KineticLaw* local = static_cast<const KineticLaw*>(element->getAncestorOfType(SBML_KINETIC_LAW));
+  while (local ? local->getParameter(name) != NULL : model->getElementBySId(name) != NULL) {
+    name += "_";
+  }
+  return name;
 }
 
 void Module::FixNames(Model* model)
@@ -3803,7 +3806,7 @@ void Module::FixNames(Model* model)
 
 void Module::FixConstant(const string& name, Model* model, SBase* obj)
 {
-    string newname = UnusedName(model, name + "_");
+    string newname = UnusedName(model, obj);
     obj->setId(newname);
     List* elements = model->getAllElements();
     while (elements->getSize() > 0) {
@@ -3815,7 +3818,7 @@ void Module::FixConstant(const string& name, Model* model, SBase* obj)
 
 void Module::FixFunction(const string& name, Model* model, SBase* obj)
 {
-    string newname = UnusedName(model, name + "_");
+    string newname = UnusedName(model, obj);
     obj->setId(newname);
     model->renameSIdRefs(name, newname);
     List* elements = model->getAllElements();
@@ -3835,7 +3838,7 @@ void Module::FixFunction(const string& name, Model* model, SBase* obj)
 static void RenameUnit(Model* model, UnitDefinition* ud, string newunitid)
 {
     const string unitid = ud->getId();
-    while (model->getUnitDefinition(newunitid) != NULL) {
+    while (model->getUnitDefinition(newunitid) != NULL || model->getElementBySId(newunitid) != NULL) {
         newunitid += "_";
     }
     ud->setId(newunitid);
@@ -3860,17 +3863,6 @@ static bool IsOtherUnit(const Model* model, const UnitDefinition* ud, const stri
 
 void Module::FixUnitNames(Model* model)
 {
-    //FixUnitName changes 'per_ms' to 'per_m'.  Do that here, so that the numbers that use the unit keep it,
-    // and so that it does not become the same unit as another one with that name.
-    for (unsigned int un = 0; un < model->getNumUnitDefinitions(); un++) {
-        UnitDefinition* ud = model->getUnitDefinition(un);
-        const string unitid = ud->getId();
-        string fixed = unitid;
-        FixUnitName(fixed);
-        if (fixed != unitid) {
-            RenameUnit(model, ud, IsOtherUnit(model, ud, fixed) ? unitid + "_unit" : fixed);
-        }
-    }
     for (unsigned int un = 0; un < model->getNumUnitDefinitions(); un++) {
         UnitDefinition* ud = model->getUnitDefinition(un);
         if (!ud->isSetId()) {
@@ -3908,6 +3900,18 @@ void Module::FixUnitNames(Model* model)
         if (shadow != NULL) {
             //It was shadowed:  rename the unit.
             RenameUnit(model, ud, unitid + "_unit");
+        }
+    }
+    //FixUnitName changes 'per_ms' to 'per_m'.  Do that here, so that the numbers that use the unit keep it,
+    // and so that it does not become the same unit as another one with that name.
+    for (unsigned int un = 0; un < model->getNumUnitDefinitions(); un++) {
+        UnitDefinition* ud = model->getUnitDefinition(un);
+        const string unitid = ud->getId();
+        string fixed = unitid;
+        FixUnitName(fixed);
+        if (fixed != unitid) {
+            string reserved = fixed;
+            RenameUnit(model, ud, (IsOtherUnit(model, ud, fixed) || FixName(reserved) || model->getElementBySId(fixed) != NULL) ? unitid + "_unit" : fixed);
         }
     }
 }

@@ -24,6 +24,12 @@ pub fn fmt_g(v: f64, prec: usize) -> String {
     String::from_utf8(out).unwrap()
 }
 
+/// Six digits if that is all there is, and otherwise as many as a double has.
+pub fn exact(v: f64) -> String {
+    let (brief, full) = (fmt_g(v, 6), fmt_g(v, 15));
+    if brief.parse::<f64>() == full.parse::<f64>() { brief } else { full }
+}
+
 /// Writes `d.ddd * 10^x` as `%g` does. `digits` starts with a nonzero digit.
 fn layout(digits: &[u8], x: i32, prec: i32, out: &mut Vec<u8>) {
     let n = digits.iter().rposition(|c| *c != b'0').unwrap() + 1;
