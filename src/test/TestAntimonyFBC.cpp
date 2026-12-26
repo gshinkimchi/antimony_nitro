@@ -262,3 +262,14 @@ TEST(AntimonyFBC, test_conversionFactor_empty)
   freeAll();
 }
 
+
+// A model with a flux bound without a value is not 'strict'.  libSBML's warnings are those from before that is known.
+TEST(AntimonyFBC, test_warnings_when_not_strict)
+{
+  EXPECT_NE(loadAntimonyString("x=1; J2: a->b; k; J2 < 5; J2 > x; a.color=\"red\"; J3: a -> b; 1;"), -1) << getLastError();
+  const string warnings = getSBMLWarnings(NULL);
+  size_t found = 0;
+  for (size_t at = warnings.find("with the id 'k'"); at != string::npos; at = warnings.find("with the id 'k'", at + 1)) found++;
+  EXPECT_EQ(found, 2u) << warnings;
+  freeAll();
+}

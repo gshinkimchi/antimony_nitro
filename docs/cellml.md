@@ -55,13 +55,14 @@ Left out are annotations, notes, layouts, flux balance information and constrain
 | SBML Test Suite, against libCellML | 1,692 | 1,121 | 532 | 39 | 0 |
 | BioModels, against libCellML | 1,075 | 867 | 173 | 31 | 4 |
 | SBML Test Suite, there and back | 1,692 | 1,043 | 532 | 117 | 0 |
-| BioModels, there and back | 1,075 | 875 | 173 | 23 | 4 |
+| BioModels, there and back | 1,075 | 880 | 173 | 18 | 4 |
 
 "Refused" are models with events, delays and the other things above. "Cannot be compared" are:
 
 - models without rates, such as those for flux balance, which have fewer equations than unknown variables;
 - algebraic rules, which libRoadRunner cannot simulate. The 83 of the Test Suite were compared with libCellML instead, and are the same;
-- files with errors in the SBML, and models whose simulation took longer than a minute.
+- files with errors in the SBML;
+- 14 models for which the Python code of libCellML stops with an error, such as an overflow or a division by zero, or is not valid Python. Thirteen of them are the same there and back; for BioModel 636, see below.
 
 The differences are not errors of the translation:
 

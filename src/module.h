@@ -99,6 +99,7 @@ private:
   //What CompleteSBMLMessages needs, if it still has work to do: the number of functions + 1, and a setting.
   size_t m_messagesPending;
   bool m_messagesDimensionless;
+  bool m_messagesFBCStrict;
   std::string m_messagesSBML; //What is still to be checked for messages, if anything changed since.
   // Name -> variable lookup for GetVariableFromSymbol.  Only filled for the
   // duration of CreateSBMLModel, when no variable can be renamed or removed.
@@ -253,7 +254,7 @@ public:
   libsbml::Model* GetModelIfCreated();
   bool HasHierarchicalSBML() {return m_sbml.getModel() != NULL && m_sbml.getPackageRequired("comp");};
   void  CreateSBMLModel(bool comp, bool layout=true);
-  libsbml::SBMLDocument* CreateCheckedRoundTrip(bool comp, bool layout);
+  libsbml::SBMLDocument* CreateCheckedRoundTrip(bool complete);
   void  DiscardSBML(); //Forces the SBML to be recreated when next asked for.
   std::string DescribeSharedStoichiometry() const;
   bool HasLayoutElementSettings() const;

@@ -1,201 +1,153 @@
 # antimony_nitro
 
-A faster [Antimony](https://github.com/sys-bio/antimony), with fixes for problems that its users reported. The functions and their results are the same, so programs that use Antimony don't need to change.
+antimony_nitro reads and writes models of biology and chemistry. It does the same work as [Antimony](https://github.com/sys-bio/antimony), but it is much faster. It also corrects errors that we found in Antimony.
 
-This is an independent fork of Antimony 3.3.0 by Lucian Smith, Herbert Sauro and others. It isn't affiliated with or endorsed by them. Please report problems with this fork here, not to the original project.
+## What is it for?
 
-## Speed
+Scientists use models to calculate how a living cell changes with time. For example, a model can show how fast a cell uses sugar.
 
-Antimony comes with [its own benchmark](src/test/runtime_evaluation/evaluation.py): ten large models from BioModels, converted in both directions. Unchanged, it gives these totals on an Apple M5 Pro:
+Many programs can calculate with such models. These programs use a file format with the name SBML. SBML is good for computers, but it is long and difficult for people to read.
 
-| | Antimony 3.3.0 | antimony_nitro | |
+Antimony is a short text language for the same models. This is a full model in Antimony:
+
+```
+model decay
+  S1 -> S2; k1*S1
+  S1 = 10
+  k1 = 0.3
+end
+```
+
+It says that substance `S1` changes into substance `S2`. The speed of this change is `k1*S1`. At the start, the value of `S1` is 10.
+
+The same model in SBML has more than 30 lines. antimony_nitro changes Antimony text into SBML, and SBML into Antimony text. It can also read and write [CellML](docs/cellml.md), a third format for models.
+
+## How fast is it?
+
+The Antimony project has [its own speed test](src/test/runtime_evaluation/evaluation.py). The test uses ten large models. We did not change the test. These are the results on an Apple M5 Pro computer:
+
+| Direction | Antimony 3.3.0 | antimony_nitro | Result |
 |---|---:|---:|---:|
-| SBML to Antimony | 20.19 s | 18.2 ms | **1,109 times faster** |
-| Antimony to SBML | 13.76 s | 12.5 ms | **1,097 times faster** |
-| Both | 33.96 s | 30.7 ms | **1,104 times faster** |
+| SBML to Antimony | 20.83 seconds | 0.0190 seconds | **1,099 times faster** |
+| Antimony to SBML | 14.36 seconds | 0.0129 seconds | **1,113 times faster** |
+| The two together | 35.19 seconds | 0.0319 seconds | **1,105 times faster** |
 
-This isn't the speedup for every model:
+**Not all models become 1,000 times faster.** The gain is different for each model:
 
-- It comes from a new implementation in Rust, the *fast path*, which uses several processor cores for large models. On one core, these totals are about 430 times faster instead.
-- The fast path only accepts models that it is sure to convert exactly like the original. For others, such as models with submodels or a layout, the C++ code runs as before. That code got faster too, but by far less.
-- Most models are smaller, and less of their time can be saved. Of the 1,075 SBML files of BioModels, 92% take the fast path to Antimony, and the typical one is about 115 times faster. From Antimony to SBML, 96% of the BioModels in this repository take it, and the typical one is about 270 times faster.
+- Large models get the largest gain, because the program uses many processor cores at the same time. With only one core, the test is approximately 430 times faster.
+- Most models are small. BioModels is a public collection of models. A typical model from BioModels is approximately 115 times faster from SBML to Antimony. It is approximately 280 times faster from Antimony to SBML.
+- Some models use rare functions, such as models in other models, or drawings. The fast part of the program does not read these models. The older part reads them, and it is only a little faster than Antimony.
+- The full BioModels collection has 1,070 models that can be read. It is 23 times faster, because a small number of slow models use most of the time.
 
-[docs/results.md](docs/results.md) has the details.
+The page [Results](docs/results.md) shows all measurements.
 
-## What else is different
+## Are the results correct?
 
-The output is the same as the original's, byte for byte, except for the fixes below. [How this was checked](docs/results.md#is-the-output-the-same).
+The output is the same as the output of Antimony, byte for byte, except for the errors that we corrected. We compared the two programs with real models and with many random models. We also calculated with the models before and after the change of format, and we compared the numbers.
 
-- [CellML](docs/cellml.md) can be read and written, without another library ([86](https://github.com/sys-bio/antimony/issues/86)).
-- Problems that users reported: slow layouts ([191](https://github.com/sys-bio/antimony/issues/191)), `uncertParameter` without a value ([190](https://github.com/sys-bio/antimony/issues/190)), `const` with a rule ([189](https://github.com/sys-bio/antimony/issues/189)), expressions over several lines ([188](https://github.com/sys-bio/antimony/issues/188)), arrowhead styles ([121](https://github.com/sys-bio/antimony/issues/121)) and replaced stoichiometries ([63](https://github.com/sys-bio/antimony/issues/63)).
-- Wrong results, found while testing:
-  - Formulas from SBML lost parentheses, and then had another value: `(-1)^2` became `-1^2`, which is -1, and `(a^b)^c` became `a^b^c`, which is `a^(b^c)`.
-  - Stoichiometries, the limits of constraints and the multipliers of units were cut to six digits: `4.33333333 S1` became `4.33333 S1`.
-  - A species that replaces one of a submodel, but is in another compartment, was put into the compartment of the submodel.
-  - Units whose names differ only by an `s` at the end became one unit, and `seconds` always became `second`, even if it was defined as something else.
-  - A parameter with the name of a unit, such as `volt`, lost its value if the model also used that unit. If something had to be renamed, the new name could be that of something else.
-  - Charges of species were read as 0 from SBML files with version 1 or 2 of the `fbc` package.
-  - Fractional exponents of units, such as 1.5, were cut to a whole number.
-  - `revertTo` refused models that define functions, damaged models that use conversion factors, lost layout colors, wrote empty rules (`sub1.p80 := ;`), and gave libSBML's warnings twice. Now a model is the same after `revertTo` as after loading it. In files with several models, the earlier ones lost `model.conversionFactor` and layout colors.
-  - Layouts of submodels were lost.
-  - Settings for the parts of a drawn reaction in a submodel were written with names that Antimony could not read back.
-  - The SBML was out of date after `addDefaultInitialValues` or `setBareNumbersAreDimensionless`.
-  - A number at the very end of a file, without a line end after it, was read wrong: `x = 1000` became 1000.00000000009, and `x = 1.` became 1.1.
-  - After an error on the last line of a file, the next model was empty.
-  - Errors gave a wrong line number after a comment or a note of several lines.
-  - A reaction with a rate that Antimony cannot read disappeared without a word. Now there is a warning.
-- Fractions of whole numbers: libSBML reads `(1/2)` as one number. So `exp(1/2)` and `f(1/2)` were rejected, and an SBML model could even lose the equation that had such a fraction.
-- Texts that Antimony wrote but could not read: `--1`, units with a multiplier such as `1e+06e-18`, and notes that quote an SBML file.
-- Other valid models that were rejected: flux bounds such as `J0 < 1e6`, formulas with infinity or "not a number" in SBML, files with old Mac line ends, and SBML with functions called within each other many times.
-- Crashes, also found while testing: bare numbers together with a layout, constraints that are not flux bounds, replaced uncertainties, deleted reactions in submodels of submodels, submodels in a file that has a prefix for SBML itself (`<sbml:model>`), and SBML with the wrong namespace. Some layouts never finished loading.
-- The same model always gets the same automatic layout.
+No test can show that a program has no errors. If you find an error, please [report it here](https://github.com/gshinkimchi/antimony_nitro/issues). Do not report it to the Antimony project.
 
-Not done: the editor QTAntimony has no tab for Matlab ([26](https://github.com/sys-bio/antimony/issues/26)) or CellML.
+The page [Results](docs/results.md#is-the-output-the-same) shows what we compared.
 
-## Installing it
+## What did we correct?
 
-This doesn't need the original Antimony, not to build it and not to run it. It has the same names (`import antimony`, `libantimony`), so it takes the original's place, and only one of the two can be in a Python environment.
+These are examples. The page [Differences](docs/fixes.md) has the full list.
 
-There is no package on PyPI: `pip install antimony` installs the original. Instead, either
+- **Incorrect formulas.** Antimony changed `(-1)^2` into `-1^2`. The first formula gives 1, but the second gives -1.
+- **Lost digits.** Antimony changed `4.33333333 S1` into `4.33333 S1`.
+- **Lost data.** Some models lost units, electrical charges or drawings.
+- **Correct models that Antimony did not accept**, for example a model with the limit `J0 < 1e6`.
+- **Crashes**, and drawings that never became complete.
 
-- download the wheel for your system from the latest successful run on the [Actions page](https://github.com/gshinkimchi/antimony_nitro/actions/workflows/main.yml) (GitHub asks you to sign in for that), unzip it, and run `pip install --force-reinstall` with the name of the `.whl` file, or
-- follow [Building from Source](#building-from-source) below.
+## How to install it
 
-If [Rust](https://rustup.rs) is installed, the build includes the fast path. Without it, everything still works, but only with the smaller improvements in the C++ code. `-DWITH_RUST_FAST_PATH=ON` makes the build stop if Rust is missing.
+You need [Python](https://www.python.org/) and a GitHub account. You do not need Antimony, and you do not need other libraries.
 
-`python benchmark/check_install.py` checks an installation.
+1. Sign in to GitHub.
+2. Open the [list of builds](https://github.com/gshinkimchi/antimony_nitro/actions/workflows/main.yml?query=branch%3Amain+is%3Asuccess).
+3. Click the build at the top of the list.
+4. Find "Artifacts" at the bottom of the page.
+5. Download the file for your computer:
 
-What it does contain is the code of the original in C++, with changes, and the libraries libSBML and SBMLNetwork, all in one file. They do the work for models that the Rust code doesn't take, and they word the error messages.
+   | Computer | End of the file name |
+   |---|---|
+   | Mac with an Apple processor | `macosx_15_0_arm64.whl` |
+   | Mac with an Intel processor | `macosx_15_0_x86_64.whl` |
+   | Windows | `win_amd64.whl` |
+   | Linux | `manylinux_2_28_x86_64.whl` |
 
-## More
+6. Unpack the downloaded ZIP file. It contains a file with a name that ends with `.whl`.
+7. Install that file. Replace `FILE.whl` with its name:
 
-- [docs/results.md](docs/results.md): all measurements, and how the results were checked
-- [docs/cellml.md](docs/cellml.md): what is translated to and from CellML, and how that was checked
-- [docs/architecture.md](docs/architecture.md): how the code is put together
-- [docs/competitive-brief.md](docs/competitive-brief.md): what users struggle with, and other tools
-- [fast/README.md](fast/README.md): the Rust fast path
-- [benchmark/README.md](benchmark/README.md): how to repeat the measurements
+   ```bash
+   pip install --force-reinstall FILE.whl
+   ```
 
----
+**CAUTION: DO NOT USE `pip install antimony`. THAT COMMAND INSTALLS THE ORIGINAL ANTIMONY, WHICH REPLACES ANTIMONY_NITRO.**
 
-The rest of this page is from the original project, with its links changed to this repository.
+The two programs have the same name in Python, `antimony`. Thus your programs do not need a change, but you can install only one of the two at a time.
 
-# Summary
-Antimony is a human-readable, human-writable modular model definition language, letting you create SBML models with a simple text interface, i.e.
+You can also [build the library from its source code](docs/building.md).
 
-```
-   S1 -> S2; k1*S1;
-   S2 -> S3; k2*S2;
-   S1 = 10
-   k1 = 0.3
-   k2 = 0.1
-```
+## How to use it
 
-For a working online example, see [MakeSBML](https://sys-bio.github.io/makesbml/)
+This Python program changes the model from the start of this page into SBML:
 
-Antimony is free to use in any application: a simple API is provided to allow Antimony strings to be converted to and from SBML, so the application's users can interact with their models in an easy-to-comprehend format.  C/C++ applications can use the library directly, Python applications can use the Python bindings, and Julia applications can use the Julia bindings.
+```python
+import antimony
 
-Documentation can be found:
-* [In the doc/ subdirectory](doc/AntimonyTutorial.md) 
-* As part of the [Tellurium Antimony documentation](https://tellurium.readthedocs.io/en/latest/antimony.html)
+model = """
+model decay
+  S1 -> S2; k1*S1
+  S1 = 10
+  k1 = 0.3
+end
+"""
 
-Since Antimony is used within Tellurium, the general [Tellurium documentation](https://tellurium.readthedocs.io/en/latest/index.html) may also be of interest.
-
-For the Python bindings, see [Installing it](#installing-it) above.
-
-Julia bindings are available as a self-contained package for each platform, named `antimony-julia-<platform>`, on the [Actions page](https://github.com/gshinkimchi/antimony_nitro/actions/workflows/main.yml).  Unzip the one for your system, then in Julia run `using Pkg; Pkg.develop(path="/path/to/Antimony")` and `using Antimony`.  See [the Julia bindings README](src/bindings/julia/README.md) for details.
-
-
-Antimony depends on the libSBML and SBMLNetwork libraries.  The currently-used versions of each will always be available from https://github.com/sys-bio/libroadrunner-deps/releases/.
-
-Antimony has been supported by NIH/NIGMS Grants GM081070, GM123032, and NIBIB EB028887.
-
-
-# Building from Source
-
-Here we describe how to build libAntimony from source.  *Note: if these instructions don't work for any reason, look at [the github build instructions](.github/workflows/main.yml), which will always be up-to-date out of necessity.*
-
-## Install Required Build Tools
-
-Install [CMake](https://cmake.org/). On Windows, you also need to install **Visual Studio** with the **Desktop development with C++** workload, which enables you to run CMake from an MSVC x64 development environment.
-
-To build the Python bindings, install Python and ensure that CMake can locate it.
-
-To build the QtAntimony (the standalone Antimony editor), install Qt 5.15 (or a later version of Qt5) and ensure that CMake can locate it.
-
-If you are actually developing Antimony, you will need the [Bison](https://www.gnu.org/software/bison/) parser to re-generate [src/antimony.tab.cpp](src/antimony.tab.cpp) from [src/antimony.ypp](src/antimony.ypp) when the latter changes.
-
-## Download Prebuilt Dependencies
-
-Download the latest version of prebuilt Antimony dependencies that match your operating system, and build type from the [libroadrunner-deps releases page](https://github.com/sys-bio/libroadrunner-deps/releases).  Make sure you get the 'release' version if you are building the release version of Antimony.
-
-If no pre-built dependencies match your operating system, you'll need to find libsbml with the released packages enabled (in particular: comp, fbc, and distrib) and SBMLNetwork.  Libsbml in turn requires an XML library; we recommend using expat.  A CMake system that builds these and a few others is available at [libroadrunner-deps](https://github.com/sys-bio/libroadrunner-deps/); see that repository (and its github build files) for more information.
-
-## Obtain Antimony Source Code
-
-Clone this repository and enter the source directory:
-
-```bash
-git clone https://github.com/gshinkimchi/antimony_nitro.git
-cd antimony_nitro
+if antimony.loadAntimonyString(model) == -1:
+    print(antimony.getLastError())
+else:
+    print(antimony.getSBMLString("decay"))
 ```
 
-## Configure with CMake
+For the opposite direction, use `loadSBMLString` and `getAntimonyString`.
 
-From the command line (i.e. PowerShell in an MSVC x64 development environment, or a terminal window in MacOS or Linux), enter the following.  Replace `/path/to/libroadrunner-deps-install` with the location of the extracted prebuilt dependencies.
+To learn the language, read the [Antimony tutorial](doc/AntimonyTutorial.md). To try it without an installation, open [MakeSBML](https://sys-bio.github.io/makesbml/), a web page of the Antimony project.
 
-### Windows
-```
-cmake -S . -B build-antimony `
-  -DCMAKE_INSTALL_PREFIX="./install-antimony" `
-  -DANT_DEPENDENCIES_INSTALL_PREFIX="C:/path/to/libroadrunner-deps-install" `
-  -DCMAKE_BUILD_TYPE=Release `
-  -DWITH_PYTHON=ON `
-  -DWITH_QTANTIMONY=OFF `
-  -DWITH_GTEST=OFF 
-```
+You can also use the library from C, C++ and [Julia](src/bindings/julia/README.md). The Julia packages are in the same list of builds, with names that start with `antimony-julia`.
 
-### MacOS/Linux
-```
-cmake -S . -B build-antimony \
-  -DCMAKE_INSTALL_PREFIX="./install-antimony" \
-  -DANT_DEPENDENCIES_INSTALL_PREFIX="/path/to/libroadrunner-deps-install" \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DWITH_PYTHON=ON \
-  -DWITH_QTANTIMONY=OFF \
-  -DWITH_GTEST=OFF 
-```
+## What is not there
 
-### Making changes
+- The editor QtAntimony has no page for Matlab or CellML.
+- There is no package on PyPI, the usual source of Python packages.
+- CellML cannot contain all that SBML can contain. The page [CellML](docs/cellml.md) shows what the program does not accept.
 
-The above represents a typical build, but modifications are available:
-* If you want to compile for a different architecture than the environment where you're running CMake, use (for example) `-A x86` or `DCMAKE_OSX_ARCHITECTURES="$(uname -m)` 
-* If you do want to build QTAntimony, change WITH_QTANTIMONY to ON, and set QT5_DIR to the location of the CMake files where you installed QT5 (i.e. `Qt5.15.16/5.15.16/msvc2019_64/lib/cmake/Qt5`).
-* If you don't want the python bindings, change WITH_PYTHON to OFF.
-* If you want the Julia bindings, add `-DWITH_JULIA=ON`.
-* If you want to build the tests, change WITH_GTEST to ON
+## How does it work?
 
-## Build and Install
+The program has two parts:
 
-### Windows
+- **The fast part** is new, and its language is Rust. It accepts a model only if it can give the same output as the older part.
+- **The older part** is the C++ code of Antimony, with our corrections. It reads all other models, and it writes the error messages.
 
-```powershell
-cmake --build build-antimony --config Release --target install --parallel
-```
+The two parts are in one file, together with the libraries libSBML and SBMLNetwork.
 
-### macOS and Linux
+## More information
 
-```bash
-cmake --build build-antimony --target install --parallel
-```
+| Page | Contents |
+|---|---|
+| [Results](docs/results.md) | All measurements, and how we compared the output |
+| [Differences](docs/fixes.md) | All corrections |
+| [CellML](docs/cellml.md) | What the program reads and writes in CellML |
+| [Build](docs/building.md) | How to make the library from its source code |
+| [Architecture](docs/architecture.md) | How the code is organized |
+| [Fast part](fast/README.md) | The Rust code |
+| [Benchmarks](benchmark/README.md) | How to do the measurements again |
+| [Other tools](docs/competitive-brief.md) | Problems of users, and a comparison with other tools |
 
-### Location of files
+## Credits
 
-The compiled files will be installed in the `install-antimony` directory. This directory should now include:
+Lucian Smith, Herbert Sauro and others made [Antimony](https://github.com/sys-bio/antimony). antimony_nitro is an independent project that uses the source code of Antimony 3.3.0. The Antimony team did not make it and does not support it.
 
-- Antimony libraries in `lib`,
-- Public C/C++ header files in `include`,
-- If `WITH_PYTHON=ON`, Python bindings in `bindings/python`. To make a wheel of it, run `pip install build setuptools wheel` and then `python -m build --wheel --no-isolation` in that directory,
-- If `WITH_JULIA=ON`, the Julia package in `bindings/julia/Antimony`, which includes a copy of the library,
-- If `WITH_QTANTIMONY=ON`, the QtAntimony graphical application in `bin`.
+NIH/NIGMS Grants GM081070 and GM123032, and NIBIB Grant EB028887 supported Antimony. You can use Antimony in all applications without a fee. The [license](LICENSE.txt) and the [notices](NOTICE.txt) apply.
 
+The [Tellurium documentation](https://tellurium.readthedocs.io/en/latest/antimony.html) also describes the Antimony language.

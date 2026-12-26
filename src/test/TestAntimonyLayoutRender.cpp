@@ -996,3 +996,12 @@ TEST(AntimonyLayoutRender, test_alias_that_empties_a_node)
     clearPreviousLoads();
     freeAll();
 }
+
+// libSBML has messages about the automatic layout of a model with submodels.
+TEST(AntimonyLayoutRender, test_warnings_with_submodel_and_layout)
+{
+  EXPECT_NE(loadAntimonyString("model s(q)\n q=1;\nend\nmodel m()\n A1: s();\n c.sboTerm = 9999999;\n model.layout = on;\nend\n"), -1) << getLastError();
+  const string warnings = getSBMLWarnings(NULL);
+  EXPECT_NE(warnings.find("The package render has been stripped from the resulting flat model."), string::npos) << warnings;
+  freeAll();
+}
