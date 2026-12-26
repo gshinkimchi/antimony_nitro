@@ -178,6 +178,7 @@ TEST(AntimonyUnits, test_parameter_named_like_unit)
   EXPECT_TRUE(antimony.find("volt__ = 3;") != string::npos) << antimony;
   EXPECT_TRUE(antimony.find("volt__ has volt;") != string::npos) << antimony;
   EXPECT_TRUE(antimony.find("volt_ = 4;") != string::npos) << antimony;
+  freeAll();
 }
 
 TEST(AntimonyUnits, test_unit_multipliers)
@@ -191,4 +192,5 @@ TEST(AntimonyUnits, test_unit_multipliers)
   EXPECT_TRUE(antimony.find("unit a = 6.02214179e5 dimensionless;") != string::npos) << antimony;
   EXPECT_TRUE(antimony.find("unit b = 1 / 1.2345678 gram;") != string::npos) << antimony;
   EXPECT_NE(loadAntimonyString(antimony.c_str()), -1) << getLastError();
+  freeAll();
 }
