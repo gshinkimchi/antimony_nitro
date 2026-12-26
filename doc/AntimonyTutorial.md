@@ -136,9 +136,9 @@ models using the Hierarchical Model Composition package constructs for
 SBML level 3.
 
 In the 2.0 version of Antimony, it became possible to export models as
-CellML. This requires the use of the CellML API, which is now available
-as an SDK. Hierarchical models are exported using CellML's hierarchy,
-translated to accommodate their 'black box' requirements.
+CellML. This used the CellML API, and was missing from later versions.
+antimony_nitro reads and writes CellML 2.0 without another library.
+Hierarchical models are flattened for this.
 
 ## Introduction and Basics
 
@@ -1984,18 +1984,17 @@ in the first file's 'import' directive, between the quotation marks.
 ### Importing and Exporting Antimony Models
 
 Once you have created an Antimony file, you can convert it to SBML or
-CellML using 'sbtranslate' or the 'QTAntimony' visual editor (both
+CellML using 'sbtranslate', or to SBML using the 'QTAntimony' visual editor (both
 available from <http://antimony.sourceforge.net/>) This will convert
 each of the models defined in the Antimony text file into a separate
 SBML model, including the overall '\_\_main' module (if it contains
 anything). These files can then be used for simulation or visualization
 in other programs.
 
-QTAntimony can be used to edit and translate Antimony, SBML, and CellML
-models. Any file in those three formats can be opened, and from the
-'View' menu, you can turn on or off the SBML and CellML tabs. Select
-the tabs to translate and view the working model in those different
-formats.
+QTAntimony can be used to edit and translate Antimony and SBML models.
+Any file in those two formats can be opened, and from the 'View' menu,
+you can turn on or off the SBML tabs. Select the tabs to translate and
+view the working model in those different formats.
 
 The SBML tabs can additionally be configured to use the 'Hierarchical
 Model Composition' package constructs. Select 'Edit/Flatten SBML tab(s)'

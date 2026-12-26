@@ -13,9 +13,6 @@
 #include "unitdef.h"
 #include "enums.h"
 
-#ifndef NCELLML
-#include "cellmlx.h"
-#endif
 
 #include "sbml/SBMLTypes.h"
 
@@ -89,11 +86,6 @@ protected:
   //Also, the variable might have a unit associated with it.
   std::vector<std::string> m_unitVariable;
 
-#ifndef NCELLML
-  //If we are using CellML, this is a link to the corresponding variable in that document.
-  ObjRef<iface::cellml_api::CellMLVariable> m_cellmlvariable;
-  Variable* m_canonvar;
-#endif
 
 public:
   Variable(const std::string name, const Module* module);
@@ -233,12 +225,6 @@ public:
   bool AllowedInFormulas() const;
 
 
-#ifndef NCELLML
-  Variable* GetCanonicalVariable() {return m_canonvar;};
-  void SetCanonicalVariable(Variable* cvar) {m_canonvar = cvar;};
-  iface::cellml_api::CellMLVariable* GetCellMLVariable() {m_cellmlvariable->add_ref(); return m_cellmlvariable;};
-  void SetCellMLVariable(iface::cellml_api::CellMLVariable* cmlvar) {m_cellmlvariable = cmlvar;};
-#endif
 };
 
 #endif //VARIABLE_H

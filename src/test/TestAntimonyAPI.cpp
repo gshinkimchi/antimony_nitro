@@ -182,20 +182,6 @@ TEST(AntimonyAPI, test_getStrings)
   clearPreviousLoads();
 }
 
-TEST(AntimonyAPI, test_getCellML)
-{
-  clearPreviousLoads();
-  loadString("model *foo()\nb=10\nend\nmodel bar()\nc=10\nend");
-
-#ifndef NCELLML
-  //This function crashes for NO REASON.  I use exactly the same 
-  char* cellml = getCellMLString(NULL);
-  EXPECT_STREQ(cellml, "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sbml xmlns=\"http://www.sbml.org/sbml/level3/version2/core\" level=\"3\" version=\"2\">\n  <model id=\"__main\" name=\"__main\">\n    <listOfParameters>\n      <parameter id=\"a\" value=\"3\" constant=\"true\"/>\n    </listOfParameters>\n  </model>\n</sbml>\n");
-#endif
-  freeAll();
-  clearPreviousLoads();
-}
-
 TEST(AntimonyAPI, test_loadAntimonyString)
 {
   loadAntimonyString("a=3");
@@ -1300,7 +1286,6 @@ TEST(AntimonyAPI, test_writeFiles)
   EXPECT_STREQ(trimTrailingWhitespace(compsbmlBuf.str()).c_str(), trimTrailingWhitespace(compsbmlExpected).c_str());
   remove(compsbmlFile.c_str());
 
-#ifndef NCELLML
   string cellmlExpected(getCellMLString(NULL));
   string cellmlFile = "test_write_output_cellml.xml";
   EXPECT_TRUE(writeCellMLFile(cellmlFile.c_str(), NULL) == 1);
@@ -1310,7 +1295,6 @@ TEST(AntimonyAPI, test_writeFiles)
   cellmlIn.close();
   EXPECT_STREQ(trimTrailingWhitespace(cellmlBuf.str()).c_str(), trimTrailingWhitespace(cellmlExpected).c_str());
   remove(cellmlFile.c_str());
-#endif
 
   //Error case: a directory that doesn't exist can't be opened for writing.
   EXPECT_TRUE(writeAntimonyFile("nonexistent_dir_xyz/out.txt", NULL) == 0);

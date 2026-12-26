@@ -44,7 +44,9 @@ Source: {#InstallDir}\bin\platforms\qwindows.dll; DestDir: {app}\platforms
 Source: {#InstallDir}\bin\README.txt; DestDir: {app}
 Source: {#InstallDir}\bin\antimony.ico; DestDir: {app}
 Source: {#InstallDir}\bin\antimony_ico.png; DestDir: {app}
+Source: {#InstallDir}\bin\antimony2cellml.exe; DestDir: {app}
 Source: {#InstallDir}\bin\antimony2sbml.exe; DestDir: {app}
+Source: {#InstallDir}\bin\cellml2antimony.exe; DestDir: {app}
 Source: {#InstallDir}\bin\rehashantimony.exe; DestDir: {app}
 Source: {#InstallDir}\bin\sbml2antimony.exe; DestDir: {app}
 Source: {#InstallDir}\bin\sbtranslate.exe; DestDir: {app}

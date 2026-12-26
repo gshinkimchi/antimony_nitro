@@ -88,11 +88,6 @@ set(CMAKE_BUILD_TYPE "RelWithDebInfo" CACHE STRING "Choose the type of build, op
 #
 
 # which language bindings should be build
-option(WITH_CELLML          "Generate CellML translations"    OFF )
-mark_as_advanced(WITH_CELLML)
-if(WITH_CELLML)
-  message(FATAL_ERROR "The ability to export Antimony to CellML is not currently functional.")
-endif()
 option(WITH_QTANTIMONY      "Generate QTAntimony"             ON )
 option(WITH_PYTHON       "Generate Python language bindings." OFF)
 if (WITH_PYTHON)
@@ -222,78 +217,6 @@ if (NOT LIBSBML_HAS_COMP_PACKAGE)
 "-DWITH_STABLE_PACKAGES=ON).")
 endif()
 
-####################################################################
-#
-# Locate the CellML API and attendant libraries if needed
-#
-
-if(WITH_CELLML)
-        #CellML:
-        find_path(CELLML_API_INSTALL_DIR
-        NAMES include/IfaceCellML_APISPEC.hxx
-        PATHS /usr/include /usr/local/include
-              "C:/Program Files (x86)/cellml-sdk-1.11"
-              C:/Program Files/cellml-sdk-1.11
-              ${CMAKE_SOURCE_DIR}/cellml-sdk
-              ${CMAKE_SOURCE_DIR}/dependencies/cellml-sdk
-              )
-
-        find_library(CELLML_API_LIB
-        NAMES cellml.lib cellml
-        PATHS /usr/lib /usr/local/lib
-              ${CELLML_API_INSTALL_DIR}/lib
-              C:/build/cellml-api/.libs/
-              ${CMAKE_SOURCE_DIR}
-              ${CMAKE_SOURCE_DIR}/dependencies/lib
-              )
-        set(ALL_CELLML_LIBS ${ALL_CELLML_LIBS} ${CELLML_API_LIB})
-
-        find_library(CEVAS_LIB
-        NAMES cevas.lib cevas
-        PATHS /usr/lib /usr/local/lib
-              ${CELLML_API_INSTALL_DIR}/lib
-              ${CMAKE_SOURCE_DIR}
-              ${CMAKE_SOURCE_DIR}/dependencies/lib
-              )
-        set(ALL_CELLML_LIBS ${ALL_CELLML_LIBS} ${CEVAS_LIB})
-
-        find_library(ANNOTOOLS_LIB
-        NAMES annotools.lib annotools
-        PATHS /usr/lib /usr/local/lib
-              ${CELLML_API_INSTALL_DIR}/lib
-              ${CMAKE_SOURCE_DIR}
-              ${CMAKE_SOURCE_DIR}/dependencies/lib
-              )
-        set(ALL_CELLML_LIBS ${ALL_CELLML_LIBS} ${ANNOTOOLS_LIB})
-
-    find_library(CUSES_LIB
-        NAMES cuses.lib cuses
-        PATHS /usr/lib /usr/local/lib
-              ${CELLML_API_INSTALL_DIR}/lib
-              ${CMAKE_SOURCE_DIR}
-              ${CMAKE_SOURCE_DIR}/dependencies/lib
-              )
-        set(ALL_CELLML_LIBS ${ALL_CELLML_LIBS} ${CUSES_LIB})
-
-        find_library(TELICEMS_LIB
-        NAMES telicems.lib telicems
-        PATHS /usr/lib /usr/local/lib
-              ${CELLML_API_INSTALL_DIR}/lib
-              ${CMAKE_SOURCE_DIR}
-              ${CMAKE_SOURCE_DIR}/dependencies/lib
-              )
-        set(ALL_CELLML_LIBS ${ALL_CELLML_LIBS} ${TELICEMS_LIB})
-
-        set(CELLML_INCLUDE_DIRECTORIES ${CELLML_API_INSTALL_DIR}/include )
-
-        set(LIBANTIMONY_LIBS ${LIBANTIMONY_LIBS} ${ALL_CELLML_LIBS} )
-        INCLUDE_DIRECTORIES(${INCLUDE_DIRECTORIES} ${CELLML_INCLUDE_DIRECTORIES} )
-
-else(WITH_CELLML)
-  add_definitions( -DNCELLML )
-
-endif(WITH_CELLML)
-
 find_library(SBMLNETWORK_LIBRARY
     NAMES libsbmlnetwork-static.lib sbmlnetwork-static.lib libsbmlnetwork-static sbmlnetwork-static libsbmlnetwork-staticmdd libsbmlnetwork-staticmd libsbmlnetwork-staticd libsbmlnetwork-staticd.a
     PATHS /usr/lib /usr/local/lib
@@ -399,7 +322,7 @@ file(GLOB LIBANTIMONY_SOURCES
     ${ANTIMONY_SRC_DIR}autolayout/libsbmlnetwork_fruchterman_reingold_algorithm.cpp
     ${ANTIMONY_SRC_DIR}libsbml_overrides/AssignmentCycles.cpp
     ${ANTIMONY_SRC_DIR}annotated.cpp
-    ${ANTIMONY_SRC_DIR}cellmlx.cpp
+    ${ANTIMONY_SRC_DIR}cellml.cpp
     ${ANTIMONY_SRC_DIR}constraint.cpp
     ${ANTIMONY_SRC_DIR}dnastrand.cpp
     ${ANTIMONY_SRC_DIR}event.cpp
@@ -432,11 +355,9 @@ if (NOT MSVC)
 endif()
 file(GLOB LIBANTIMONY_TRANSLATORS
     ${ANTIMONY_SRC_DIR}module-sbml.cpp
-    ${ANTIMONY_SRC_DIR}module-cellml.cpp
     )
 SET_SOURCE_FILES_PROPERTIES(
     ${ANTIMONY_SRC_DIR}module-sbml.cpp
-    ${ANTIMONY_SRC_DIR}module-cellml.cpp
     PROPERTIES HEADER_FILE_ONLY true
     )
 source_group(Translators FILES ${LIBANTIMONY_TRANSLATORS})
@@ -445,7 +366,7 @@ file(GLOB LIBANTIMONY_HEADERS
         ${ANTIMONY_SRC_DIR}annotated.h
         ${ANTIMONY_API}
         ${ANTIMONY_SRC_DIR}antimony_api_cpp.h
-        ${ANTIMONY_SRC_DIR}cellmlx.h
+        ${ANTIMONY_SRC_DIR}cellml.h
         ${ANTIMONY_SRC_DIR}constraint.h
         ${ANTIMONY_SRC_DIR}dnastrand.h
         ${ANTIMONY_SRC_DIR}enums.h
@@ -601,17 +522,15 @@ add_dependencies(sbml2antimony ${LIBANTIMONY_LIBRARY}-static)
 target_link_libraries(sbml2antimony ${LIBANTIMONY_LIBRARY}-static ${LIBANTIMONY_LIBS})
 install(TARGETS sbml2antimony DESTINATION bin)
 
-if(WITH_CELLML)
-  add_executable(antimony2cellml ${ANTIMONY_SRC_DIR}antimony2cellml.cpp)
-  add_dependencies(antimony2cellml ${LIBANTIMONY_LIBRARY}-static)
-  target_link_libraries(antimony2cellml ${LIBANTIMONY_LIBRARY}-static ${LIBANTIMONY_LIBS})
-  install(TARGETS antimony2cellml DESTINATION bin)
+add_executable(antimony2cellml ${ANTIMONY_SRC_DIR}antimony2cellml.cpp)
+add_dependencies(antimony2cellml ${LIBANTIMONY_LIBRARY}-static)
+target_link_libraries(antimony2cellml ${LIBANTIMONY_LIBRARY}-static ${LIBANTIMONY_LIBS})
+install(TARGETS antimony2cellml DESTINATION bin)
 
-  add_executable(cellml2antimony ${ANTIMONY_SRC_DIR}cellml2antimony.cpp)
-  add_dependencies(cellml2antimony ${LIBANTIMONY_LIBRARY}-static)
-  target_link_libraries(cellml2antimony ${LIBANTIMONY_LIBRARY}-static ${LIBANTIMONY_LIBS})
-  install(TARGETS cellml2antimony DESTINATION bin)
-endif(WITH_CELLML)
+add_executable(cellml2antimony ${ANTIMONY_SRC_DIR}cellml2antimony.cpp)
+add_dependencies(cellml2antimony ${LIBANTIMONY_LIBRARY}-static)
+target_link_libraries(cellml2antimony ${LIBANTIMONY_LIBRARY}-static ${LIBANTIMONY_LIBS})
+install(TARGETS cellml2antimony DESTINATION bin)
 
 ####################################################################
 #
@@ -728,6 +647,8 @@ if (WITH_QTANTIMONY)
         INCLUDE_DIRECTORIES(${QTANTIMONY_DIALOG_DIR})
         INCLUDE_DIRECTORIES(${Qt5PrintSupport_INCLUDE_DIRS})
         add_executable(QTAntimony WIN32 MACOSX_BUNDLE ${QTANTIMONY_SOURCES} ${QTANTIMONY_MOC_SRCS} ${QTANTIMONY_FORMS_HEADERS} ${QTANTIMONY_HEADERS} ${QTANTIMONY_RESOURCES})
+        # The CellML tab is from before the library itself could translate CellML, and has not been tried since.
+        target_compile_definitions(QTAntimony PRIVATE NCELLML)
         target_link_libraries(QTAntimony Qt5::Widgets Qt5::PrintSupport ${LIBANTIMONY_LIBRARY}-static ${LIBANTIMONY_LIBS} )
         add_definitions(${QT_DEFINITIONS})
         set(MACOSX_BUNDLE_ICON_FILE ${QTANTIMONY_SRC_DIR}antimony.icns)

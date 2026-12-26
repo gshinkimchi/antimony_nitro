@@ -20,9 +20,6 @@ Current version: @LIBANTIMONY_VERSION_STRING@
 
 <em>Developers:</em>
 - <A class="el" target="_top" HREF="https://github.com/gshinkimchi/antimony_nitro">Source code</a> - a full package including the source code for libAntimony and QTAntimony as well as all documentation.  (You will also need [libsbml](http://sbml.org/Software/libSBML) and [SBMLNetwork](https://github.com/sys-bio/SBMLNetwork).)
-<!-- CellML translation is not currently supported; mention disabled, not deleted.
-  You will also need the <A target="_top" HREF="http://www.cellml.org/tools/downloads/cellml_api/releases/1.10">CellML SDK</a> to be able to translate to CellML.
--->
 
 <h2>Information</h2>
 <em>All users:</em>
@@ -31,9 +28,7 @@ Current version: @LIBANTIMONY_VERSION_STRING@
 - @subpage antimony-qt (compiled for Windows, MacOS, and Linux)
 - @subpage antimony-examples are provided to show some of Antimony's features, including its modularity.
 - 1063 @subpage antimony-biomodels (from the originals at <A target="_top" HREF="http://biomodels.net/">BioModels.net</a>).
-<!-- CellML translation is not currently supported; page disabled, not deleted.
-- 167 sets of @subpage antimony-cellml from the originals at <A target="_top" HREF="http://models.cellml.org/exposure/listing/full-list">CellML.org</a>.
--->
+- <A target="_top" HREF="https://github.com/gshinkimchi/antimony_nitro/blob/main/docs/cellml.md">CellML</a> can be read and written, too.
 - @subpage antimony-translations gives an overview of Antimony and JSim translation results.
 
 <em>Developers:</em>
@@ -48,9 +43,6 @@ Current version: @LIBANTIMONY_VERSION_STRING@
 
 
 <p>libAntimony is distributed under the @subpage antimony-license.  The Windows binary includes a <A target="_top" HREF="http://sbml.org/Software/libSBML">libSBML</a> dll, which is released under the <A target="_top" HREF="http://sbml.org/Software/libSBML/docs/cpp-api/">LGPL</a>.  libSBML, in turn, relies on <A target="_top" HREF="http://expat.sourceforge.net/">expat</a>, released under the <A target="_top" HREF="http://www.opensource.org/licenses/mit-license.php">MIT license</a>, the <A target="_top" HREF="http://www.gzip.org/">gzip</a> dll, released under the <A target="_top" HREF="http://www.math.utah.edu/docs/info/gzip_1.html#SEC1">GPL</a>, and a <A target="_top" HREF="http://www.bzip.org/">bzip</a> dll, released under the <A target="_top" HREF="http://www.bzip.org/1.0.5/bzip2-manual-1.0.5.html">BSD</a> license.
-<!-- CellML translation is not currently supported; mention disabled, not deleted.
-DLLs from the <A target="_top" HREF="http://www.cellml.org/tools/downloads/cellml_api/releases/1.10">CellML API</a> are also included, released under a triple <A target="_top" HREF="https://svn.physiomeproject.org/svn/physiome/pce/trunk/COPYING">GPL, LGPL, and MPL</a> license.
--->
 In addition, QTAntimony comes with QT dll's, which are released under the <A target="_top" HREF="http://qt.nokia.com/products/licensing/licensing#qt-gnu-lgpl-v">LGPL</a></P>
 
 @htmlinclude google-analytics.html

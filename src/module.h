@@ -11,11 +11,6 @@
 #include <sbml/packages/layout/sbml/Layout.h>
 #include <sbml/packages/comp/common/CompExtensionTypes.h>
 
-#ifndef NCELLML
-//#include "ICellMLInputServices.h"
-//#include <nsCOMPtr.h>
-enum tree_direction {td_UP, td_DOWN, td_SIDEWAYS};
-#endif
 
 #include "annotated.h"
 #include "antimony_api.h"
@@ -122,14 +117,6 @@ private:
   void DeleteLayouts();
   void CopyLayoutsFrom(const Module& src);
 
-#ifndef NCELLML
-  ObjRef<iface::cellml_api::Model> m_cellmlmodel;
-  ObjRef<iface::cellml_api::CellMLComponent> m_cellmlcomponent;
-  std::map<std::vector<std::string>, std::string > m_cellmlnames;
-  std::set<std::string> m_uniquenames;
-  std::map<Variable*, std::vector<Variable*> > m_syncedvars;
-  bool m_childrenadded;
-#endif
 
 public:
 
@@ -137,7 +124,7 @@ public:
   std::vector<Variable*> m_uniquevars;
 
   Module(std::string name);
-  Module(const Module& src); //Can't accept default with CellML, since it reference counts.
+  Module(const Module& src);
   Module& operator=(const Module& src); //(same as above)
   Module(const Module& src, std::string newtopname, std::string modulename);
   ~Module();
@@ -157,7 +144,6 @@ public:
   Variable* PromoteToTopLevel(Variable* subvar);
   void PromoteReferencedVariables(const Formula* formula);
   void AddTimeToUserFunction(std::string function);
-  void CreateLocalVariablesForSubmodelInterfaceIfNeeded();
   void SetIsMain(bool ismain) {m_ismain=ismain;};
   void SetDisplayName(const std::string& displayname);
   const std::string& GetDisplayName() const {return m_displayname;}
@@ -281,55 +267,6 @@ public:
 
   void setUsedDistrib(bool useddistrib);
 
-#ifndef NCELLML
-  //Reading:
-  void  LoadCellMLModel(iface::cellml_api::Model* model,
-                        std::vector<iface::cellml_api::CellMLComponent*> top_components);
-  void  LoadCellMLComponent(iface::cellml_api::CellMLComponent* component);
-  void  SetCellMLChildrenAsSubmodules(iface::cellml_api::CellMLComponent* component);
-  iface::cellml_api::Model* GetCellMLModel();
-  void  ResyncVariablesWith(const Module* twin, std::string modulename, std::vector<std::string> varname);
-  void  ReloadSubmodelVariables(const std::string& modname);
-  void  ReloadSubmodelConnections(Module* syncmod);
-
-  //Creating:
-  void  CreateCellMLModel();
-  void  AddCellMLComponentsTo(iface::cellml_api::Model* model, Module* topmod);
-  iface::cellml_api::CellMLComponent* GetCellMLComponent(Module* topmod);
-  void  CreateCellMLComponent(Module* topmod);
-  void  AddNewVariableToCellML(Variable* variable, iface::cellml_api::Model* model);
-  iface::cellml_api::CellMLVariable* AddNewVariableToCellML(std::string varname, iface::cellml_api::Model* model);
-  iface::cellml_api::CellMLVariable* AddNewVariableToCellML(std::string varname, iface::cellml_api::CellMLComponent* component, iface::cellml_api::Model* model);
-  void  AssignMathOnceFor(std::vector<Variable*> varlist, iface::dom::Document* doc);
-  bool  AddCellMLMathTo(std::string formula, Variable* targetvar, iface::dom::Document* doc);
-  bool  AddCellMLMathTo(std::string formula, iface::cellml_api::CellMLComponent* cmlcomp, iface::dom::Document* doc);
-  void  AddTimeFor(iface::cellml_api::CellMLVariable* cmlvar);
-  iface::cellml_api::CellMLVariable* AddTimeTo(iface::cellml_api::CellMLComponent* cmlcomp);
-
-  Variable* WhichFirstDefined(std::vector<Variable*> varlist, formula_type ftype);
-  bool  InUnique(std::string name);
-  void  AddUnique(std::vector<std::string> fullname, std::string name);
-  std::string GetCellMLNameOf(std::vector<std::string> name);
-  void  AddEncapsulationTo(iface::cellml_api::Model* model);
-  void  AddConnectionsTo(iface::cellml_api::Model* model, Module* topmod);
-  void  AddODEsTo(iface::cellml_api::Model* model, Module* topmod, iface::dom::Document* doc);
-
-  iface::cellml_api::ComponentRef* GetComponentRef(iface::cellml_api::Model* model, std::string cmlname, Module* topmod);
-  void  SetCanonicalVars();
-  void  FindAndSetCanonical(std::vector<Variable*> varlist);
-  void  AddConnections();
-  void  SetupTree(std::map<Variable*, Variable*>& tree, Variable* thisvar);
-  void  AddConnectionsTo(std::vector<Variable*> varlist, const std::map<Variable*, Variable*>& tree);
-  Variable*  GetParent(Variable* child, const std::map<Variable*, Variable*>& tree);
-  Variable* GetSyncedVariable(Variable* mod, const std::map<Variable*, Variable*>& mod2var);
-  iface::cellml_api::CellMLVariable* GetLinkedCMLVar(Variable* mod, const std::map<Variable*, iface::cellml_api::CellMLVariable* >& mod2linkedcellml);
-  void Connect(Variable* modin, Variable* canonmod, std::map<Variable*, iface::cellml_api::CellMLVariable*>& mod2linkedcellml, const std::map<Variable*, Variable*>& mod2var, const std::set<Variable*>& canonparents, const std::map<Variable*, Variable*>& tree);
-  void  AddOneConnection(iface::cellml_api::CellMLVariable* varin, iface::cellml_api::CellMLVariable* varout, tree_direction td);
-  void  GetAllSpeciesAndReactions(std::set<Variable*>& species, std::set<Variable*>& reactions);
-  Module* BestModuleToAdd(std::set<Variable*> involvedrxns, std::set<Variable*>& contains );
-  void  AddRateRuleInvolving(Variable* species, Formula form, std::set<Variable*> involvedrxns, iface::dom::Document* doc);
-  void  FindOrCreateLocalVersionOf(Variable* variable, std::string& newvarname, iface::cellml_api::CellMLVariable*& newlocalvar);
-#endif
 
   void FixNames();
   void ConvertTime(Variable* tcf);

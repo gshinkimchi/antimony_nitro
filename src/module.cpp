@@ -18,10 +18,6 @@
 #include "unitdef.h"
 #include "stringx.h"
 #include "layoutWrapper.h"
-#ifndef NCELLML
-#include <wchar.h>
-#include <CellMLBootstrap.hpp>
-#endif
 
 #ifdef LIBSBML_HAS_PACKAGE_DISTRIB
 #include "sbml/packages/distrib/common/DistribExtensionTypes.h"
@@ -68,11 +64,6 @@ Module::Module(string name)
     m_fbcLevel(3),
     m_autolayout(),
     m_layout(),
-#ifndef NCELLML
-    m_cellmlmodel(NULL),
-    m_cellmlcomponent(NULL),
-    m_childrenadded(false),
-#endif
     m_uniquevars(),
     m_explicitDefaultCompartment(false),
     m_defaultCompartments()
@@ -129,19 +120,11 @@ Module::Module(const Module& src, string newtopname, string modulename)
     m_fbcLevel(src.m_fbcLevel),
     m_autolayout(),
     m_layout(),
-#ifndef NCELLML
-    m_cellmlmodel(NULL),
-    m_cellmlcomponent(NULL),
-    m_childrenadded(src.m_childrenadded),
-#endif
     m_uniquevars(),
     m_explicitDefaultCompartment(src.m_explicitDefaultCompartment),
     m_defaultCompartments(src.m_defaultCompartments)
 {
   SetNewTopName(modulename, newtopname);
-#ifndef NCELLML
-  //CreateCellMLModel(); //ditto
-#endif
 }
 
 Module::Module(const Module& src)
@@ -178,11 +161,6 @@ Module::Module(const Module& src)
     m_fbcLevel(src.m_fbcLevel),
     m_autolayout(src.m_autolayout),
     m_layout(src.m_layout),
-#ifndef NCELLML
-    m_cellmlmodel(src.m_cellmlmodel),
-    m_cellmlcomponent(src.m_cellmlcomponent),
-    m_childrenadded(src.m_childrenadded),
-#endif
     m_uniquevars(src.m_uniquevars),
     m_explicitDefaultCompartment(src.m_explicitDefaultCompartment),
     m_defaultCompartments(src.m_defaultCompartments)
@@ -231,11 +209,6 @@ Module& Module::operator=(const Module& src)
   if (compdoc != NULL) { //It's only there if m_sbml is the hierarchical version.
     compdoc->setRequired(true);
   }
-#ifndef NCELLML
-  m_cellmlmodel = src.m_cellmlmodel;
-  m_cellmlcomponent = src.m_cellmlcomponent;
-  m_childrenadded = src.m_childrenadded;
-#endif
   m_uniquevars = src.m_uniquevars;
 //  if (m_sboTerm)
 //    delete m_sboTerm;
@@ -524,34 +497,6 @@ void Module::AddTimeToUserFunction(string function)
     Formula* form2 = m_variables[var]->GetRateRule();
     if (form2 != NULL && form2 != form && form2->ContainsFunction(function)) {
       form2->InsertTimeInFunction(function);
-    }
-  }
-}
-
-void Module::CreateLocalVariablesForSubmodelInterfaceIfNeeded()
-{
-  for (size_t var=0; var<m_variables.size(); var++) {
-    if (m_variables[var]->GetType() == varModule) {
-      Module* submod = m_variables[var]->GetModule();
-      for (size_t exv=0; exv<submod->m_exportlist.size(); exv++) {
-        Variable* var = GetVariable(submod->m_exportlist[exv])->GetSameVariable();
-        if (var->GetName().size() > 1) {
-          //we need a local variable for this!
-          string localname = (submod->m_exportlist[exv])[submod->m_exportlist[exv].size()-1];
-          vector<string> fullname;
-          fullname.push_back(localname);
-          Variable* newvar;
-          if (GetVariable(fullname) == NULL) {
-            newvar = AddOrFindVariable(&localname);
-          }
-          else {
-            newvar = AddNewNumberedVariable(localname);
-          }
-          if (newvar->Synchronize(var, NULL)) {
-            assert(false);
-          }
-        }
-      }
     }
   }
 }
@@ -2946,12 +2891,6 @@ string Module::ListAssignmentDifferencesFrom(const Module* origmod, string mname
 }
 
 #include "module-sbml.cpp"
-
-
-#ifndef NCELLML
-#include "module-cellml.cpp"
-#endif
-
 
 void Module::FixNames()
 {

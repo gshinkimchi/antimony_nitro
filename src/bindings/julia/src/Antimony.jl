@@ -270,8 +270,7 @@ end
 
 """
     writeCellMLFile(filename::AbstractString, moduleName::AbstractString)
-Writes out a CellML-formatted XML file to the file indicated,
-retaining the same Antimony hierarchy using the CellML 'component' hierarchy.
+Writes out a CellML 2.0 file, with the whole model in one component.
 """
 function writeCellMLFile(filename::AbstractString, moduleName::AbstractString)
     return _checked_write(ccall(_sym(:writeCellMLFile), Cint, (Cstring, Cstring), filename, moduleName))

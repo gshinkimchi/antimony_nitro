@@ -19,9 +19,6 @@
 - **An example from SBML** An example converting an SBML @subpage antimony-example-sbml-input to Antimony using the sbml2antimony converter.
 
 - Finally, we have the current @ref antimony-biomodels.  The original models can be found at <A target="_top" HREF="http://biomodels.org">BioModels.org</a>  When the first 249 Antimony models were converted back to SBML, only one of them (model 183) produced significantly different simulation results when simulated for 10 seconds using the roadRunner simulator.  Model 183 had small numerical differences for a single parameter at about 1.5 seconds (that self-corrected thereafter).
-<!-- CellML translation is not currently supported; page disabled, not deleted.
-- In addition, there are several sets of @subpage antimony-cellml.  The original models can be found at <A target="_top" HREF="http://models.cellml.org/exposure/listing/full-list">CellML.org</a>.  These models have not been tested for numerical accuracy
--->
 
 @htmlinclude google-analytics.html
 */

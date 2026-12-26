@@ -22,7 +22,8 @@ def sequence(A, seed, models, show):
     rng = random.Random(seed)
     A.clearPreviousLoads(); A.freeAll(); A.clearDirectories(); A.setRemoveFunctionDefinitions(True)
     handles, names, total, folder = [1], [None, '__main', 'f', 'g', 'nosuch'], hashlib.md5(), FOLDER.name
-    getters = [n for n in dir(A) if n.startswith(('get', 'check', 'print')) and callable(getattr(A, n)) and n not in ('getInteractionDividers', 'getVersionStr')]
+    # The original has no CellML.
+    getters = [n for n in dir(A) if n.startswith(('get', 'check', 'print')) and callable(getattr(A, n)) and 'CellML' not in n and n not in ('getInteractionDividers', 'getVersionStr')]
     # The original loses the last line in two ways if it has no end; those are fixed, and would hide the rest.
     pool = [t if t.endswith('\n') else t + '\n' for t in [rng.choice(models) for _ in range(3)] + rng.sample(SMALL, 4)]
     for step in range(rng.randrange(4, 30)):

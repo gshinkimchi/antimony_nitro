@@ -30,17 +30,13 @@ int main(int argc, char** argv)
   options += "\n\t-o sbml     : Output the 'main' model as SBML";
   options += "\n\t-o sbml-comp: Output all models in a single SBML file using the\n\t               'comp' package.";
   options += "\n\t-o allsbml  : Output each model and submodel as a separate SBML model";
-#ifndef NCELLML
   options += "\n\t-o cellml   : Output the 'main' model as CellML";
   instructions += ",\nSBML, and CellML.";
-#else
-  instructions += "\nand SBML.";
-#endif
   instructions += "\n\nYou must use at least one of the following options to set the output format\nof this translator:\n";
   instructions += options;
   instructions += "\n\nEach file will be exported to the desired format separately.  Multiple output\nformats are possible; a separate '-o [format]' is needed for each output format.\nThis means that if you give sbtranslate two input files and two output formats,\nit will write four files by default: one for each file in each format.";
   instructions += "\n\nsbtranslate takes as input any number of valid model files in any of the\nformats it understands.  If no files are provided, it reads input from stdin\nand attempts to parse that in one of its known model formats.";
-  instructions += "\n\nBy default, sbtranslate will output files in the working directory with the\nsame name as the original file, minus that file's extention, plus '.txt' for\nantimony output, '.xml' for SBML output, and '.cellml' for CellML output (when\navailable).  If the file was originally in the same format as the desired\noutput, '_rt' (for 'roundtrip') is appended to the filename before the\nextention.  If the input was stdin, output will by default be written to\nstdout.";
+  instructions += "\n\nBy default, sbtranslate will output files in the working directory with the\nsame name as the original file, minus that file's extention, plus '.txt' for\nantimony output, '.xml' for SBML output, and '.cellml' for CellML output.\nIf the file was originally in the same format as the desired output, '_rt'\n(for 'roundtrip') is appended to the filename before the extention.  If the input was stdin, output will by default be written to\nstdout.";
   instructions += "\n\nTo change this behavior, the following options may be used:";
   instructions += "\n\t-outfile [filename] : All output is written to the given file.";
   instructions += "\n\t-prefix [prefix]    : All outfiles are prepended with the given\n\t\t\t      prefix.";
@@ -82,12 +78,7 @@ int main(int argc, char** argv)
           outputantimony = true;
         }
         else if (CaselessStrCmp(outfmt, "cellml")) {
-#ifndef NCELLML
           outputcellml = true;
-#else
-          cerr << "CellML output is not supported in this version of sbtranslate.  You must recompile the program and include the CellML API library.  Use '-h' for more information.";
-          retval = 1;
-#endif
         }
         else if (CaselessStrCmp(outfmt, "sbml")) {
 #ifndef SBML
@@ -207,9 +198,7 @@ int main(int argc, char** argv)
         handles.push_back(loadSBMLFile(files[file].c_str()));
         break;
       case FT_CELLML:
-#ifndef NCELLML
         handles.push_back(loadCellMLFile(files[file].c_str()));
-#endif
         break;
       case FT_UNKNOWN:
         handles.push_back(loadFile(files[file].c_str()));
@@ -375,10 +364,16 @@ int main(int argc, char** argv)
         }
       }
     }
-#ifndef NCELLML
     if (outputcellml) {
       if (writestdout) {
-        cout << getCellMLString(NULL) << endl;
+        char* cellml = getCellMLString(NULL);
+        if (cellml != NULL) {
+          cout << cellml << endl;
+        }
+        else {
+          cerr << getLastError() << endl;
+          retval = 1;
+        }
       }
       else {
         string cellmloutname = outfilename;
@@ -405,7 +400,6 @@ int main(int argc, char** argv)
         }
       }
     }
-#endif //NCELLML
     clearPreviousLoads();
   }
 

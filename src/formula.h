@@ -73,7 +73,6 @@ public:
   std::string ToSBMLString() const;
   std::string ToSBMLString(std::vector<std::pair<Variable*, size_t> > strands) const;
   double      ToAmountOrConcentration() const;
-  std::string ConvertOneSymbolToFunction(std::string formula) const;
   std::vector<const Variable*> GetVariablesFrom(std::string formula, std::string module) const;
   std::vector<Variable*> GetVariables() const;
   std::vector<std::vector<std::string> > GetVariableStrings() const;
@@ -99,12 +98,6 @@ public:
 
   bool ClearReferencesTo(Variable* deletedvar);
   void AddReferencedVariablesTo(std::set<std::pair<std::string, const Variable*> >& referencedVars) const;
-
-  //For CellMLStuff:
-  void UseInstead(std::string newname, const Variable* oldvar);
-  std::string ToCellML() const;
-  std::string ToCellMLString(std::vector<std::pair<Variable*, size_t> > strands) const;
-  std::string CellMLify(std::string formula) const;
 };
 
 

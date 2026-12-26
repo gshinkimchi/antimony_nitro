@@ -17,11 +17,6 @@
 #include "enums.h"
 
 
-#ifndef NCELLML
-#include <IfaceCellML_APISPEC.hxx>
-#include <CellMLBootstrap.hpp>
-#include "cellmlx.h"
-#endif
 
 #define MAINMODULE "__main"
 #ifndef LIBANTIMONY_VERSION_STRING //Should be created in the makefile (CMakeLists.txt)
@@ -102,13 +97,6 @@ public:
   int    CheckAndAddSBMLIfGood(libsbml::SBMLDocument* document);
   void   LoadSubmodelsFrom(libsbml::Model* model);
   bool   LoadModelFrom(std::string modelname, libsbml::SBMLDocument* document);
-#ifndef NCELLML
-  bool   LoadCellML(iface::cellml_api::Model* model);
-  bool   LoadConnections(iface::cellml_api::ConnectionSet* connections);
-  bool   SynchronizeCellMLConnection(iface::cellml_api::Connection* connection);
-  std::map<std::string, std::string> m_cellmlnames;
-#endif
-  void   CreateLocalVariablesForSubmodelInterfaceIfNeeded();
   void   SetEOFFlag(); // adds a newline to the end of the file
   void   ClearEOFFlag();
   bool   GetEOFFlag() const; // returns the status of the eof flag
