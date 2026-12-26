@@ -2,6 +2,7 @@
 #include "stringx.h"
 #include <cmath>
 #include <cassert>
+#include <cstdlib>
 #include <sstream>
 #include <sbml/UnitKind.h>
 
@@ -110,24 +111,44 @@ bool UnitElement::KindIsCanonical() const
   return (kind!=UNIT_KIND_INVALID && kind!=UNIT_KIND_METER);
 }
 
+//Six digits if that is all there is, and otherwise as many as a double has.
+static string ToExactString(double number)
+{
+  const string brief = DoubleToString(number);
+  ostringstream ret;
+  ret.precision(15);
+  ret << number;
+  return strtod(brief.c_str(), NULL) == strtod(ret.str().c_str(), NULL) ? brief : ret.str();
+}
+
+//The multiplier may be written with an exponent itself, which then includes the scale.
+static string ToFactor(double multiplier, long scale)
+{
+  string number = ToExactString(multiplier);
+  if (scale == 0) {
+    return number;
+  }
+  const size_t e = number.find('e');
+  if (e != string::npos) {
+    scale += atol(number.c_str() + e + 1);
+    number.erase(e);
+  }
+  return number + "e" + to_string(scale);
+}
+
 string UnitElement::ToString() const
 {
   stringstream ret;
-  bool needparens = false;
-  if (m_scale != 0) {
-    ret << m_multiplier << "e" << m_scale << " ";
-    needparens = true;
-  }
-  else if (m_multiplier != 1) {
-    ret << m_multiplier << " ";
-    needparens = true;
+  const bool needparens = m_scale != 0 || m_multiplier != 1;
+  if (needparens) {
+    ret << ToFactor(m_multiplier, m_scale) << " ";
   }
   ret << m_kind;
   if (m_exponent != 1) {
     if (needparens) {
       ret << ")";
     }
-    ret << "^" << m_exponent;
+    ret << "^" << ToExactString(m_exponent);
     if (needparens) {
       return "(" + ret.str();
     }
@@ -139,21 +160,16 @@ string UnitElement::ToInvString() const
 {
   assert(m_exponent<=0);
   stringstream ret;
-  bool needparens = false;
-  if (m_scale != 0) {
-    ret << m_multiplier << "e" << m_scale << " ";
-    needparens = true;
-  }
-  else if (m_multiplier != 1) {
-    ret << m_multiplier << " ";
-    needparens = true;
+  const bool needparens = m_scale != 0 || m_multiplier != 1;
+  if (needparens) {
+    ret << ToFactor(m_multiplier, m_scale) << " ";
   }
   ret << m_kind;
   if (m_exponent != -1) {
     if (needparens) {
       ret << ")";
     }
-    ret << "^" << -m_exponent;
+    ret << "^" << ToExactString(-m_exponent);
     if (needparens) {
       return "(" + ret.str();
     }

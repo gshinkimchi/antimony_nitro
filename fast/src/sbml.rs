@@ -791,6 +791,11 @@ impl Model {
         }
         self.end_of(b"listOfUnits")?;
         self.end_of(b"unitDefinition")?;
+        // Such as `per_m` and `per_ms`, which would get the same name, or a `seconds` that would become `second`.
+        let name = crate::units::fixed_name(self.sym_name(o.id));
+        if crate::units::is_kind(&name) || self.sb.units.iter().any(|u| crate::units::fixed_name(self.sym_name(u.0.id)) == name) {
+            bail!();
+        }
         self.sb.units.push((o, from, to));
         self.check_unit(o.id, from, to)
     }

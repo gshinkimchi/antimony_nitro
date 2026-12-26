@@ -8,7 +8,7 @@ use crate::bail;
 use crate::lex::*;
 use crate::model::*;
 use crate::sbml::Obj;
-use crate::units::{fixed_name, like_kind, MODEL_UNITS};
+use crate::units::{fixed_name, is_kind, like_kind, MODEL_UNITS};
 
 /// What an id stands for, kept in `Sym::qual`. 0xff is a name without one.
 pub const D_NONE: u8 = 0xff;
@@ -48,8 +48,8 @@ impl Model {
             b'd' => b == b"default_compartment" && what != D_COMP,
             _ => false,
         };
-        // Models have units of these kinds without saying so.
-        let kind = matches!(b, b"litre" | b"liter" | b"mole" | b"second" | b"item" | b"metre" | b"meter" | b"dimensionless");
+        // The C++ code renames these if the model also has such a unit.
+        let kind = is_kind(b) || matches!(b, b"liter" | b"meter");
         if odd || kind || (what == D_UNIT && like_kind(b)) || b.ends_with(b"_fluxBounds") || (what == D_OTHER && self.taken(s, what)?) {
             bail!();
         }

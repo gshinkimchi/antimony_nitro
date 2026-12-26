@@ -3579,6 +3579,31 @@ bool Module::SynchronizeRates(Model* sbmlmod, const Variable* var, const vector<
   return ret;
 }
 
+//Whether this is the name of something in the model, and also of a unit of SBML that the model uses.  In
+// Antimony, the name could only be one of them, and the other would be lost.
+static bool IsAlsoUsedAsUnit(Model* model, const SBase* element, const string& id)
+{
+    if (!Unit::isUnitKind(id, model->getLevel(), model->getVersion())) return false;
+    char* sbml = model->toSBML();
+    const string text(sbml);
+    free(sbml);
+    const string quoted = "=\"" + id + "\"";
+    if (element->getTypeCode() == SBML_PARAMETER && !static_cast<const Parameter*>(element)->isSetValue()
+        && text.find("<ci> " + id + " </ci>") == string::npos
+        && text.find("symbol" + quoted) == string::npos && text.find("variable" + quoted) == string::npos) {
+        return false; //There is nothing to lose.
+    }
+    return text.find("nits" + quoted) != string::npos || text.find("kind" + quoted) != string::npos;
+}
+
+static string UnusedName(Model* model, string name)
+{
+    while (model->getElementBySId(name) != NULL) {
+        name += "_";
+    }
+    return name;
+}
+
 void Module::FixNames(Model* model)
 {
     const char* keywords[] = {
@@ -3761,7 +3786,7 @@ void Module::FixNames(Model* model)
         if (id.empty()) {
             continue;
         }
-        if (reserved.find(id) == reserved.end()) {
+        if (reserved.find(id) == reserved.end() && !IsAlsoUsedAsUnit(model, element, id)) {
             continue;
         }
         if (element->getTypeCode() == SBML_FUNCTION_DEFINITION) {
@@ -3778,7 +3803,7 @@ void Module::FixNames(Model* model)
 
 void Module::FixConstant(const string& name, Model* model, SBase* obj)
 {
-    string newname = name + "_";
+    string newname = UnusedName(model, name + "_");
     obj->setId(newname);
     List* elements = model->getAllElements();
     while (elements->getSize() > 0) {
@@ -3790,7 +3815,7 @@ void Module::FixConstant(const string& name, Model* model, SBase* obj)
 
 void Module::FixFunction(const string& name, Model* model, SBase* obj)
 {
-    string newname = name + "_";
+    string newname = UnusedName(model, name + "_");
     obj->setId(newname);
     model->renameSIdRefs(name, newname);
     List* elements = model->getAllElements();
@@ -3807,8 +3832,45 @@ void Module::FixFunction(const string& name, Model* model, SBase* obj)
     delete elements;
 }
 
+static void RenameUnit(Model* model, UnitDefinition* ud, string newunitid)
+{
+    const string unitid = ud->getId();
+    while (model->getUnitDefinition(newunitid) != NULL) {
+        newunitid += "_";
+    }
+    ud->setId(newunitid);
+    List* elements = model->getAllElements();
+    for (unsigned int el = 0; el < elements->getSize(); el++) {
+        SBase* element = static_cast<SBase*>(elements->get(el));
+        element->renameUnitSIdRefs(unitid, newunitid);
+    }
+    model->renameUnitSIdRefs(unitid, newunitid);
+    delete elements;
+}
+
+//Whether a unit with this name is already something else:  a definition, or a unit that SBML itself defines.
+static bool IsOtherUnit(const Model* model, const UnitDefinition* ud, const string& name)
+{
+    if (model->getUnitDefinition(name) != NULL) return true;
+    if (!Unit::isUnitKind(name, model->getLevel(), model->getVersion())) return false;
+    const Unit* unit = ud->getUnit(0);
+    return ud->getNumUnits() != 1 || unit->getKind() != UnitKind_forName(name.c_str())
+        || unit->getExponentAsDouble() != 1 || unit->getScale() != 0 || unit->getMultiplier() != 1;
+}
+
 void Module::FixUnitNames(Model* model)
 {
+    //FixUnitName changes 'per_ms' to 'per_m'.  Do that here, so that the numbers that use the unit keep it,
+    // and so that it does not become the same unit as another one with that name.
+    for (unsigned int un = 0; un < model->getNumUnitDefinitions(); un++) {
+        UnitDefinition* ud = model->getUnitDefinition(un);
+        const string unitid = ud->getId();
+        string fixed = unitid;
+        FixUnitName(fixed);
+        if (fixed != unitid) {
+            RenameUnit(model, ud, IsOtherUnit(model, ud, fixed) ? unitid + "_unit" : fixed);
+        }
+    }
     for (unsigned int un = 0; un < model->getNumUnitDefinitions(); un++) {
         UnitDefinition* ud = model->getUnitDefinition(un);
         if (!ud->isSetId()) {
@@ -3845,15 +3907,7 @@ void Module::FixUnitNames(Model* model)
         }
         if (shadow != NULL) {
             //It was shadowed:  rename the unit.
-            string newunitid = unitid + "_unit";
-            ud->setId(newunitid);
-            List* elements = model->getAllElements();
-            for (unsigned int el = 0; el < elements->getSize(); el++) {
-                SBase* element = static_cast<SBase*>(elements->get(el));
-                element->renameUnitSIdRefs(unitid, newunitid);
-            }
-            model->renameUnitSIdRefs(unitid, newunitid);
-            delete elements;
+            RenameUnit(model, ud, unitid + "_unit");
         }
     }
 }

@@ -82,10 +82,6 @@ Variable::Variable(const Variable& other)
     m_const(other.m_const),
     m_substOnly(other.m_substOnly),
     m_unitVariable(other.m_unitVariable)
-#ifndef NCELLML
-  , m_cellmlvariable(other.m_cellmlvariable),
-  m_canonvar(other.m_canonvar)
-#endif
     {}
 
 Variable::~Variable()
@@ -2945,9 +2941,7 @@ void Variable::ReadAnnotationFrom(const SBase * sbmlobj)
     }
     else if (up->isSetMath()) {
       Module* module = g_registry.GetModule(m_module);
-      char* l3str = SBML_formulaToL3String(up->getMath());
-      setFormulaWithString(l3str, &(uwrapper->m_valFormula), module);
-      free(l3str);
+      setFormulaWithString(parseASTNodeToString(up->getMath()), &(uwrapper->m_valFormula), module);
     }
     else {
       const UncertSpan* uspan = NULL;

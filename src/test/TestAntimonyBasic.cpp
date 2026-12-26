@@ -602,3 +602,50 @@ TEST(AntimonyBasic, test_multiline_parentheses)
   freeAll();
   clearPreviousLoads();
 }
+
+//The formula must be the same after it was written as Antimony and read again.
+static void compareFormula(const string& mathml, const string& antimony)
+{
+  const string start = "<sbml xmlns=\"http://www.sbml.org/sbml/level3/version2/core\" level=\"3\" version=\"2\"><model id=\"m\"><listOfParameters>"
+    "<parameter id=\"x\" constant=\"false\"/><parameter id=\"y\" value=\"2\" constant=\"true\"/></listOfParameters><listOfRules><assignmentRule variable=\"x\">"
+    "<math xmlns=\"http://www.w3.org/1998/Math/MathML\">";
+  const string sbml = start + mathml + "</math></assignmentRule></listOfRules></model></sbml>";
+  ASSERT_NE(loadSBMLString(sbml.c_str()), -1) << mathml << ": " << getLastError();
+  const string text = getAntimonyString(NULL);
+  const string first = getSBMLString(NULL);
+  EXPECT_TRUE(text.find("x := " + antimony + ";") != string::npos) << mathml << ": " << text;
+  ASSERT_NE(loadAntimonyString(text.c_str()), -1) << text << getLastError();
+  EXPECT_EQ(first, string(getSBMLString(NULL)));
+  for (size_t c = 0; c < mathml.size(); ) { //The elements are the same as before, too.
+    size_t end = mathml.find('>', c);
+    const string tag = mathml.substr(c, end - c);
+    EXPECT_TRUE(first.find(tag.substr(0, tag.find(' '))) != string::npos) << tag << first;
+    c = mathml.find('<', end);
+  }
+  freeAll();
+  clearPreviousLoads();
+}
+
+TEST(AntimonyBasic, test_formula_parentheses)
+{
+  const string y = "<ci>y</ci>", n = "<cn type=\"integer\">-1</cn>", two = "<cn type=\"integer\">2</cn>";
+  compareFormula("<apply><power/>" + n + two + "</apply>", "(-1)^2");
+  compareFormula("<apply><power/><apply><power/>" + y + two + "</apply><cn type=\"integer\">3</cn></apply>", "(y^2)^3");
+  compareFormula("<apply><power/>" + y + "<apply><power/>" + two + n + "</apply></apply>", "y^(2^-1)");
+  compareFormula("<apply><minus/><apply><power/>" + n + y + "</apply></apply>", "-(-1)^y");
+  compareFormula("<apply><minus/>" + y + n + "</apply>", "y - -1");
+  compareFormula("<apply><minus/><infinity/></apply>", "-inf");
+  compareFormula("<notanumber/>", "nan");
+}
+
+TEST(AntimonyBasic, test_formula_two_signs)
+{
+  const string sbml = "<sbml xmlns=\"http://www.sbml.org/sbml/level3/version2/core\" level=\"3\" version=\"2\"><model id=\"m\"><listOfParameters>"
+    "<parameter id=\"x\" constant=\"false\"/></listOfParameters><listOfRules><assignmentRule variable=\"x\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\">"
+    "<apply><minus/><cn type=\"integer\">-1</cn></apply></math></assignmentRule></listOfRules></model></sbml>";
+  ASSERT_NE(loadSBMLString(sbml.c_str()), -1) << getLastError();
+  const string text = getAntimonyString(NULL);
+  EXPECT_TRUE(text.find("x := -(-1);") != string::npos) << text;
+  EXPECT_NE(loadAntimonyString(text.c_str()), -1) << getLastError();
+  freeAll();
+}

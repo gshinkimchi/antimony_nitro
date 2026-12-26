@@ -18,7 +18,8 @@ Date: 2026-12-24, with the outcome added on 2026-12-25. Decision: what this fork
 | Charges of species are written as 0 for fbc versions 1 and 2 | None, found while testing | Fixed |
 | A layout in a submodel is lost, and repeated species nodes cause an endless loop | None, found while testing | Fixed |
 | `revertTo` damages models with conversion factors, and several models in one file lose settings | None, found while testing | Fixed |
-| CellML 2 | [86](https://github.com/sys-bio/antimony/issues/86) | Not done: needs a new library |
+| Parentheses in formulas from SBML are lost, which changes their value | None, found while testing | Fixed |
+| CellML 2 | [86](https://github.com/sys-bio/antimony/issues/86) | [Done](cellml.md), without a new library |
 | Matlab tab in the editor | [26](https://github.com/sys-bio/antimony/issues/26) | Not done |
 
 The rest of this document is the analysis from before that work.

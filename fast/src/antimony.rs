@@ -59,6 +59,12 @@ fn precedence(op: u8, n: u16) -> u8 {
     }
 }
 
+/// Six digits if that is all there is, and otherwise as many as a double has.
+fn exact(v: f64) -> String {
+    let (brief, full) = (fmt_g(v, 6), fmt_g(v, 15));
+    if brief.parse::<f64>() == full.parse::<f64>() { brief } else { full }
+}
+
 impl<'a> Writer<'a> {
     fn name(&mut self, v: u32) {
         let m = self.m;
@@ -465,9 +471,12 @@ impl<'a> Writer<'a> {
             self.o.push(b'(');
         }
         if factor {
-            put!(self, fmt_g(e.mult, 6));
-            if e.scale != 0 {
-                put!(self, format!("e{}", e.scale));
+            // The multiplier may have an exponent itself, which then includes the scale.
+            let mult = exact(e.mult);
+            match mult.split_once('e') {
+                Some((m, x)) if e.scale != 0 => put!(self, m, format!("e{}", x.parse::<i64>().unwrap() + e.scale)),
+                _ if e.scale != 0 => put!(self, mult, format!("e{}", e.scale)),
+                _ => put!(self, mult),
             }
             self.o.push(b' ');
         }
@@ -476,7 +485,7 @@ impl<'a> Writer<'a> {
             if factor {
                 self.o.push(b')');
             }
-            put!(self, b"^", fmt_g(exp, 6));
+            put!(self, b"^", exact(exp));
         }
     }
 
@@ -783,7 +792,13 @@ impl<'a> Writer<'a> {
         let (pp, cp) = (precedence(p.op, p.n), precedence(k.op, k.n));
         let unary = |n: &Node| n.op == N_NOT || (n.op == N_MINUS && n.n == 1);
         let logical = |op: u8| matches!(op, N_AND | N_OR | N_XOR | N_NOT | N_EQ..=N_GE | N_MOD);
-        let grouped = if cp == 8 {
+        let minus = |n: &Node| n.op == N_MINUS && n.n == 1;
+        // libSBML leaves these out, but `-1^2` is -(1^2), `a^b^c` is a^(b^c),
+        // and Antimony cannot read `--1`.
+        let needed = first && (minus(p) && (minus(k) || k.neg) || p.op == N_POW && (k.op == N_POW || k.neg));
+        let grouped = if needed {
+            true
+        } else if cp == 8 {
             false
         } else if unary(p) && unary(k) && p.op != k.op {
             true

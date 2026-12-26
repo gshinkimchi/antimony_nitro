@@ -134,3 +134,61 @@ TEST(AntimonyUnits, test_autopromoted_units)
   compareStringTranslation("model foo(p);unit mM = 10e-3 meter;p = 1 mM;end;F : foo(P)", "autopromoted_units.xml");
 }
 
+//Antimony drops the 's' at the end of the name of a unit.  That must not turn it into another unit.
+static string unitsFromSBML(const string& first, const string& second)
+{
+  const string unit = "<listOfUnits><unit kind=\"second\" exponent=\"1\" scale=\"-3\" multiplier=\"1\"/></listOfUnits></unitDefinition>";
+  const string sbml = "<sbml xmlns=\"http://www.sbml.org/sbml/level3/version2/core\" level=\"3\" version=\"2\"><model id=\"m\"><listOfUnitDefinitions>"
+    "<unitDefinition id=\"" + first + "\">" + unit + "<unitDefinition id=\"" + second + "\">" + unit
+    + "</listOfUnitDefinitions><listOfParameters><parameter id=\"x\" constant=\"false\"/><parameter id=\"y\" constant=\"true\" value=\"1\" units=\"" + second
+    + "\"/></listOfParameters><listOfRules><assignmentRule variable=\"x\"><math xmlns=\"http://www.w3.org/1998/Math/MathML\" "
+      "xmlns:sbml=\"http://www.sbml.org/sbml/level3/version2/core\"><cn sbml:units=\"" + second + "\">3</cn></math></assignmentRule></listOfRules></model></sbml>";
+  clearPreviousLoads();
+  string ret = loadSBMLString(sbml.c_str()) == -1 ? getLastError() : getAntimonyString(NULL);
+  freeAll();
+  return ret;
+}
+
+TEST(AntimonyUnits, test_similar_unit_names)
+{
+  string antimony = unitsFromSBML("other", "per_ms");
+  EXPECT_TRUE(antimony.find("x := 3 per_m;") != string::npos) << antimony;
+  EXPECT_TRUE(antimony.find("unit per_m = 1e-3 second;") != string::npos) << antimony;
+
+  antimony = unitsFromSBML("per_m", "per_ms");
+  EXPECT_TRUE(antimony.find("y has per_ms_unit;") != string::npos) << antimony;
+  EXPECT_TRUE(antimony.find("unit per_m = 1e-3 second;") != string::npos) << antimony;
+  EXPECT_TRUE(antimony.find("unit per_ms_unit = 1e-3 second;") != string::npos) << antimony;
+
+  //'second' is a unit already.
+  antimony = unitsFromSBML("other", "seconds");
+  EXPECT_TRUE(antimony.find("y has seconds_unit;") != string::npos) << antimony;
+  EXPECT_TRUE(antimony.find("unit seconds_unit = 1e-3 second;") != string::npos) << antimony;
+}
+
+TEST(AntimonyUnits, test_parameter_named_like_unit)
+{
+  //The name can only be one of them, so the parameter gets another one that is free.
+  const string sbml = "<sbml xmlns=\"http://www.sbml.org/sbml/level3/version2/core\" level=\"3\" version=\"2\"><model id=\"m\"><listOfParameters>"
+    "<parameter id=\"volt\" value=\"3\" units=\"volt\" constant=\"true\"/>"
+    "<parameter id=\"volt_\" value=\"4\" constant=\"true\"/>"
+    "</listOfParameters></model></sbml>";
+  ASSERT_NE(loadSBMLString(sbml.c_str()), -1) << getLastError();
+  const string antimony = getAntimonyString(NULL);
+  EXPECT_TRUE(antimony.find("volt__ = 3;") != string::npos) << antimony;
+  EXPECT_TRUE(antimony.find("volt__ has volt;") != string::npos) << antimony;
+  EXPECT_TRUE(antimony.find("volt_ = 4;") != string::npos) << antimony;
+}
+
+TEST(AntimonyUnits, test_unit_multipliers)
+{
+  const string sbml = "<sbml xmlns=\"http://www.sbml.org/sbml/level3/version2/core\" level=\"3\" version=\"2\"><model id=\"m\"><listOfUnitDefinitions>"
+    "<unitDefinition id=\"a\"><listOfUnits><unit kind=\"dimensionless\" exponent=\"1\" scale=\"-18\" multiplier=\"6.02214179e23\"/></listOfUnits></unitDefinition>"
+    "<unitDefinition id=\"b\"><listOfUnits><unit kind=\"gram\" exponent=\"-1\" scale=\"0\" multiplier=\"1.2345678\"/></listOfUnits></unitDefinition>"
+    "</listOfUnitDefinitions></model></sbml>";
+  ASSERT_NE(loadSBMLString(sbml.c_str()), -1) << getLastError();
+  const string antimony = getAntimonyString(NULL);
+  EXPECT_TRUE(antimony.find("unit a = 6.02214179e5 dimensionless;") != string::npos) << antimony;
+  EXPECT_TRUE(antimony.find("unit b = 1 / 1.2345678 gram;") != string::npos) << antimony;
+  EXPECT_NE(loadAntimonyString(antimony.c_str()), -1) << getLastError();
+}
