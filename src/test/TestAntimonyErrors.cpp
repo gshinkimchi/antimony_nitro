@@ -47,18 +47,16 @@ TEST(AntimonyErrors, unknown_file2)
 
 TEST(AntimonyErrors, unknown_file3)
 {
-#ifndef NCELLML
   string filename = "nosuchfile.cellml";
   long ret = loadCellMLFile(filename.c_str());
   EXPECT_TRUE(ret==-1);
   char* err = getLastError();
   EXPECT_TRUE(err != NULL);
   string error(err);
-  string expected("Unable to read CellML file 'nosuchfile.cellml' due to errors encountered when parsing the file.  Error(s) from the CellML API:\n\nservererror\n");
+  string expected("Unable to read CellML file 'nosuchfile.cellml':  the file cannot be opened.");
   EXPECT_TRUE(error == expected);
   freeAll();
   clearPreviousLoads();
-#endif
 }
 
 TEST(AntimonyErrors, unknown_file4)
@@ -124,14 +122,12 @@ TEST(AntimonyErrors, unknown_models)
   EXPECT_TRUE(err != NULL);
   error = err;
   EXPECT_TRUE(error == expected);
-#ifndef NCELLML
   nomod = getCellMLString("");
   EXPECT_TRUE(nomod == NULL);
   err = getLastError();
   EXPECT_TRUE(err != NULL);
   error = err;
   EXPECT_TRUE(error == expected);
-#endif
 
   nomod = getSBMLString("nosuchmodel");
   EXPECT_TRUE(nomod == NULL);
@@ -146,14 +142,12 @@ TEST(AntimonyErrors, unknown_models)
   EXPECT_TRUE(err != NULL);
   error = err;
   EXPECT_TRUE(error == expected);
-#ifndef NCELLML
   nomod = getCellMLString("nosuchmodel");
   EXPECT_TRUE(nomod == NULL);
   err = getLastError();
   EXPECT_TRUE(err != NULL);
   error = err;
   EXPECT_TRUE(error == expected);
-#endif
   freeAll();
   clearPreviousLoads();
 }

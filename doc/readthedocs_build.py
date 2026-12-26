@@ -102,8 +102,8 @@ def main():
 
     # The pages under doc/ link to doc/examples/ (e.g. the BioModels
     # translations), but doxygen doesn't copy that directory itself.
-    # cellml_files/ and cellml_files.zip are excluded: CellML translation
-    # is currently disabled and nothing links to them.
+    # cellml_files/ and cellml_files.zip are excluded: they are
+    # from an old version and nothing links to them.
     shutil.copytree(
         DOC / "examples",
         output_dir / "examples",

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.cellml.org/cellml/2.0#" xmlns:xlink="http://www.w3.org/1999/xlink" name="importing">
+  <import xlink:href="imported.cellml">
+    <component name="part" component_ref="decay"/>
+  </import>
+  <component name="main">
+    <variable name="t" units="second" interface="public"/>
+    <variable name="k" units="dimensionless" interface="public" initial_value="0.25"/>
+  </component>
+  <connection component_1="main" component_2="part">
+    <map_variables variable_1="t" variable_2="t"/>
+    <map_variables variable_1="k" variable_2="k"/>
+  </connection>
+</model>

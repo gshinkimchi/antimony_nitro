@@ -169,8 +169,6 @@ def readHeaderFiles(headerfile):
             if line[-1] == ";":
                id, func = parse_function(line, comment, functions)
                comment = ""
-               if "CellML" in id:
-                  continue
                if "Stoichiometry" in id:
                   continue
                if "DNA" in id:

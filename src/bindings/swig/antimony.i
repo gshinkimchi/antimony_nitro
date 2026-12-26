@@ -56,9 +56,7 @@ public class"
 %newobject getSBMLInfoMessages;
 %newobject getSBMLWarnings;
 
-#ifndef NCELLML
 %newobject getCellMLString;
-#endif
 
 %newobject getAntimonyString;
 %newobject getLastError;

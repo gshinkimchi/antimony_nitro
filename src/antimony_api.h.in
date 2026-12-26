@@ -75,8 +75,6 @@ BEGIN_C_DECLS
 /**
  * Load a file of any format libAntimony knows about (potentially Antimony, SBML, or CellML).  If all attempts fail, the errors from the attempt to read the file in the Antimony format are saved, so if the file is actually SBML or CellML, the error is likely to be "but contains errors, the reported errors will be from the attempt to read it as Antimony, and a '-1' is returned.
  *
- * NOTE:  This function will not attempt to parse the file as CellML if compiled with the '-NCELLML' flag.
- *
  * @return a long integer indicating the index of the file read and stored.  On an error, returns -1 and no information is stored.
  *
  * @param filename The filename as a character string.  May be either absolute or relative to the directory the executable is being run from.
@@ -86,9 +84,7 @@ BEGIN_C_DECLS
 LIB_EXTERN long   loadFile(const char* filename);
 
 /**
- * Load a string of any format libAntimony knows about (potentially Antimony, SBML, or CellML).  The first attempts to read the string as SBML, and if this results in an error, then reads it as Antimony.  If this, too, results in an error, the second error is saved, and a '-1' is returned.
- *
- * NOTE:  This function will not attempt to parse the string as CellML if compiled with the '-NCELLML' flag.
+ * Load a string of any format libAntimony knows about (potentially Antimony, SBML, or CellML).  A string that is a CellML document is read as CellML.  The first attempt is otherwise to read the string as SBML, and if this results in an error, then it is read as Antimony.  If this, too, results in an error, the second error is saved, and a '-1' is returned.
  *
  * @return a long integer indicating the index of the string read and stored.  On an error, returns -1 and no information is stored.
  *
@@ -163,13 +159,12 @@ LIB_EXTERN long   loadSBMLString(const char* model);
  */
 LIB_EXTERN long   loadSBMLStringWithLocation(const char* model, const char* location);
 
-#ifndef NCELLML
 /**
  * @brief Load a file known to be CellML.
  *
- * Loads a file and parses it (using libCellML) as a CellML file.  On an error, the error is saved, -1 is returned, and no information is stored.
+ * Loads a file and parses it as CellML 2.0, 1.1, or 1.0.  Imported files are looked for relative to this file.  All components become one model:  variables that are connected become one symbol, and a variable whose name is used more than once is called 'component_variable'.  Differential equations become rate rules, and equations that have to be solved together become algebraic rules.
+ * A model that cannot be translated exactly, such as one with resets, is an error.  On an error, the error is saved, -1 is returned, and no information is stored.
  * @return a long integer indicating the index of the file read and stored.  On an error, returns -1 and no information is stored.
- * NOTE:  This function is unavailable when libAntimony is compiled with the '-NCELLML' flag.
  *
  * @param filename The filename as a character string.  May be either absolute or relative to the directory the executable is being run from.
  *
@@ -180,16 +175,14 @@ LIB_EXTERN long   loadCellMLFile(const char* filename);
 /**
  * @brief Load a string known to be CellML.
  *
- * Loads a string and parses it (using libCellML) as a CellML file.  On an error, the error is saved, -1 is returned, and no information is stored.
+ * Loads a string and parses it like 'loadCellMLFile'.  Imported files are looked for relative to the working directory.  On an error, the error is saved, -1 is returned, and no information is stored.
  * @return a long integer indicating the index of the string read and stored.  On an error, returns -1 and no information is stored.
- * NOTE:  This function is unavailable when libAntimony is compiled with the '-NCELLML' flag.
  *
  * @param model The model, in CellML format.
  *
  * @see getLastError()
  */
 LIB_EXTERN long   loadCellMLString(const char* model);
-#endif
 
 
 /**
@@ -286,22 +279,21 @@ LIB_EXTERN int   writeCompSBMLFile(const char* filename, const char* moduleName)
  */
 LIB_EXTERN char* getCompSBMLString(const char* moduleName);
 
-#ifndef NCELLML
 /**
- * Writes out a CellML-formatted XML file to the file indicated, retaining the same Antimony hierarchy using the CellML 'component' hieararchy.  Returns one on success and zero on failure.
- * NOTE:  This function is unavailable when libAntimony is compiled with the '-NCELLML' flag.
+ * Writes out a CellML 2.0 file, with the whole model in one component.  Returns one on success and zero on failure.
+ *
+ * CellML has equations but no reactions, so every species becomes a differential equation, and function definitions and submodels are written out where they are used.  Simulating the result gives the same values.  A model that CellML cannot express, such as one with events or delays, is an error, and nothing is written.  Whatever was lost without a change of the results, such as constraints, is a warning (see 'getWarnings').
+ * Annotations, notes, layouts, and flux balance information are left out.
  *
  *@see getCellMLString
  */
 LIB_EXTERN int   writeCellMLFile(const char* filename, const char* moduleName);
 /**
- * Returns the same output as writeCellMLFile, but to a char* array instead of to a file.  Returns the string on success (as translated to 'char' from CellML's native 'wchar') and NULL on failure."
- * NOTE:  This function is unavailable when libAntimony is compiled with the '-NCELLML' flag.
+ * Returns the same output as writeCellMLFile, but to a char* array instead of to a file.  Returns the string on success and NULL on failure.
  *
- *@see writeCellMLToString
+ *@see writeCellMLFile
  */
 LIB_EXTERN char* getCellMLString(const char* moduleName);
-#endif
 
 /*
  * Writes out a jarnac-formatted file containing a 'flattened' version of the current module (one where all the species and reactions are listed in the same model).  This has *not* been very extensively tested, and many aspects of the model may be dropped.  But the basics should be there.  Returns 1 on success, 0 on failure (and sets an error).

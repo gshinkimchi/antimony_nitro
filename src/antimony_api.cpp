@@ -17,11 +17,8 @@
 #include <sbml/packages/fbc/util/FbcV1ToV2Converter.h>
 #endif
 
-#ifndef NCELLML
-#include "cellmlx.h"
-#endif
-
 #include "antimony_api.h"
+#include "cellml.h"
 #include "fastpath.h"
 #include "registry.h"
 #include "stringx.h"
@@ -35,24 +32,6 @@ using namespace libsbml;
 
 extern int antimony_yyparse();
 extern int antimony_yylloc_first_line;
-
-wstring makeUTF16(const string& aStr)
-{
-  wchar_t* buf = new wchar_t[aStr.size() + 1];
-  mbstowcs(buf, aStr.c_str(), aStr.size() + 1);
-  wstring s = buf;
-  delete [] buf;
-  return s;
-}
-
-string makeUTF8(const wstring& aStr)
-{
-  char* buf = new char[aStr.length() * 2 + 1];
-  wcstombs(buf, aStr.c_str(), aStr.length() * 2 + 1);
-  string s = buf;
-  delete [] buf;
-  return s;
-}
 
 //Useful functions for later routines:
 char* getCharStar(const char* orig)
@@ -281,18 +260,23 @@ LIB_EXTERN char* getVersionStr()
   return getCharStar(LIBANTIMONY_VERSION_STRING);
 }
 
+static bool ReadFile(const char* filename, string& text)
+{
+  ifstream file(filename, ios::binary);
+  stringstream contents;
+  contents << file.rdbuf();
+  text = contents.str();
+  return file.good();
+}
+
 LIB_EXTERN long loadString(const char* model)
 {
   long retval = g_fastpath.LoadString(model);
   if (retval != 0) return retval;
+  if (IsCellML(model)) return loadCellMLString(model);
   g_registry.ClearWarnings();
   retval = loadSBMLString(model);
   if (retval != -1) return retval;
-#ifndef NCELLML
-  retval = loadCellMLString(model);
-  //xmlSetStructuredErrorFunc(NULL, NULL);
-  if (retval != -1) return retval;
-#endif
   return loadAntimonyString(model);
 }
 
@@ -300,13 +284,11 @@ LIB_EXTERN long loadFile(const char* filename)
 {
   long retval = g_fastpath.LoadFile(filename);
   if (retval != 0) return retval;
+  string text;
+  if (ReadFile(filename, text) && IsCellML(text)) return loadCellMLFile(filename);
   g_registry.ClearWarnings();
   retval = loadSBMLFile(filename);
   if (retval != -1) return retval;
-#ifndef NCELLML
-  retval = loadCellMLFile(filename);
-  if (retval != -1) return retval;
-#endif
   return loadAntimonyFile(filename);
 }
 
@@ -611,128 +593,75 @@ LIB_EXTERN long loadSBMLStringWithLocation(const char* model, const char* locati
   return ParseSBMLString(model, location, 0);
 }
 
-#ifndef NCELLML
-
-long CheckAndAddCellMLDoc(iface::cellml_api::Model* model)
+//Through SBML, so that a CellML model is read exactly like one of those.
+static long LoadCellML(const string& text, const string& folder, const string& source)
 {
   g_registry.ClearModules();
   g_registry.ClearWarnings();
-  if (g_registry.LoadCellML(model)) return -1;
-  g_registry.FinalizeModules();
-  return g_registry.SaveModules();
+  string sbml, error;
+  vector<string> warnings;
+  if (!CellMLToSBML(text, folder, sbml, warnings, error)) {
+    g_registry.SetError("Unable to read CellML " + source + ":  " + error);
+    return -1;
+  }
+  long retval = loadSBMLString(sbml.c_str());
+  for (size_t w=0; retval != -1 && w<warnings.size(); w++) {
+    g_registry.AddWarning(warnings[w]);
+  }
+  return retval;
 }
 
 LIB_EXTERN long loadCellMLFile(const char* filename)
 {
-  RETURN_INTO_OBJREF(boot, iface::cellml_api::CellMLBootstrap, CreateCellMLBootstrap());
-  RETURN_INTO_OBJREF(ml, iface::cellml_api::DOMModelLoader, boot->modelLoader());
-  wstring wideFilename(makeUTF16(filename));
-
-  ObjRef<iface::cellml_api::Model> model;
-  try
-  {
-    model = already_AddRefd<iface::cellml_api::Model>(ml->loadFromURL(wideFilename.c_str()));
-  }
-  catch (...)
-  {
-    string file(filename);
-    RETURN_INTO_WSTRING(error, ml->lastErrorMessage());
-    string emsg(makeUTF8(error));
-    g_registry.SetError("Unable to read CellML file '" + file + "' due to errors encountered when parsing the file.  Error(s) from the CellML API:\n\n" +  emsg + "\n");
+  string file(filename), text;
+  if (!ReadFile(filename, text)) {
+    g_registry.SetError("Unable to read CellML file '" + file + "':  the file cannot be opened.");
     return -1;
   }
-  return CheckAndAddCellMLDoc(model);
+  return LoadCellML(text, file.substr(0, file.find_last_of("/\\") + 1), "file '" + file + "'");
 }
 
-LIB_EXTERN long loadCellMLString(const char* modelstring)
+LIB_EXTERN long loadCellMLString(const char* model)
 {
-  RETURN_INTO_OBJREF(boot, iface::cellml_api::CellMLBootstrap, CreateCellMLBootstrap());
-  RETURN_INTO_OBJREF(ml, iface::cellml_api::DOMModelLoader, boot->modelLoader());
-  wstring wideString(makeUTF16(modelstring));
-
-  ObjRef<iface::cellml_api::Model> model;
-  try
-  {
-    model = already_AddRefd<iface::cellml_api::Model>(ml->createFromText(wideString.c_str()));
-  }
-  catch (...)
-  {
-    wstring error = ml->lastErrorMessage();
-    string emsg(makeUTF8(error));
-    g_registry.SetError("Unable to read CellML string due to errors encountered when parsing the file.  Error(s) from the CellML API:\n\n" +  emsg);
-    return -1;
-  }
-  return CheckAndAddCellMLDoc(model);
+  return LoadCellML(model, "", "string");
 }
 
-string getCellMLText(const char* moduleName)
+//Returns whether there was no error.
+static bool WriteCellML(const char* moduleName, string& cellml)
 {
-  if (!checkModule(moduleName)) return NULL;
-  ObjRef<iface::cellml_api::Model> model = g_registry.GetModule(moduleName)->GetCellMLModel();
-  RETURN_INTO_WSTRING(cellmltext, model->serialisedText());
-  string cellmlstring = makeUTF8(cellmltext);
-  size_t gtpos;
-  // XXX - I'd strongly recommend replacing this with code to go through the
-  // DOM representation and add text nodes containing newlines instead
-  //   -- Andrew Miller.
-  // Nah, this is simply for visualization purposes.  If the API ever provides a way to make it look nice, I'll use that.  --LS
-  while ((gtpos = cellmlstring.find("><")) != string::npos) {
-    cellmlstring.insert(gtpos+1, "\n");
+  const char* sbml = getSBMLString(moduleName);
+  if (sbml == NULL) return false;
+  string error;
+  vector<string> warnings;
+  if (!SBMLToCellML(sbml, cellml, warnings, error)) {
+    g_registry.SetError("Unable to write this model as CellML:  " + error);
+    return false;
   }
-  //LS DEBUG Hack number units!
-  gtpos = cellmlstring.find("<model");
-  cellmlstring.insert(gtpos+6, " xmlns:cellml=\"http://www.cellml.org/cellml/1.1#\"");
-  while ((gtpos = cellmlstring.find("<cn>")) != string::npos) {
-    cellmlstring.insert(gtpos+3, " cellml:units=\"dimensionless\"");
+  for (size_t w=0; w<warnings.size(); w++) {
+    g_registry.AddWarning(warnings[w]);
   }
-  return cellmlstring;
+  return true;
 }
 
 LIB_EXTERN int writeCellMLFile(const char* filename, const char* moduleName)
 {
-  string cellmlstring;
-  if (moduleName == NULL) {
-    cellmlstring = getCellMLText(g_registry.GetMainModule()->GetModuleName().c_str());
-  }
-  else if (!checkModule(moduleName)) {
+  string cellml;
+  if (!WriteCellML(moduleName, cellml)) return 0;
+  ofstream file(filename, ios::binary);
+  file << cellml;
+  file.close();
+  if (!file.good()) {
+    g_registry.SetError("Unable to open file " + string(filename) + " for writing.");
     return 0;
   }
-  else {
-    cellmlstring = getCellMLText(moduleName);
-  }
-  string oldlocale = setlocale(LC_ALL, NULL);
-  setlocale(LC_ALL, "C");
-  ofstream afile(filename);
-  if (!afile.good()) {
-    string error = "Unable to open file ";
-    error += filename;
-    error += " for writing.";
-    g_registry.SetError(error);
-    setlocale(LC_ALL, oldlocale.c_str());
-    return 0;
-  }
-  afile << cellmlstring;
-  afile.close();
-  setlocale(LC_ALL, oldlocale.c_str());
   return 1;
 }
 
 LIB_EXTERN char* getCellMLString(const char* moduleName)
 {
-  string cellmlstring;
-  if (moduleName == NULL) {
-    cellmlstring = getCellMLText(g_registry.GetMainModule()->GetModuleName().c_str());
-  }
-  else if (!checkModule(moduleName)) {
-    return NULL;
-  }
-  else {
-    cellmlstring = getCellMLText(moduleName);
-  }
-  return getCharStar(cellmlstring.c_str());
+  string cellml;
+  return WriteCellML(moduleName, cellml) ? getCharStar(cellml.c_str()) : NULL;
 }
-
-#endif
 
 LIB_EXTERN unsigned long getNumFiles()
 {

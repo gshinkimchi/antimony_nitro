@@ -19,7 +19,6 @@ std::string getNameFromSBMLObject(const libsbml::SBase* sbml, std::string basena
 std::string parseASTNodeToString(const libsbml::ASTNode* ASTform, bool carat=true);
 libsbml::ASTNode* parseStringToASTNode(const std::string& formula);
 void makeUnitlessNumbersDimensionless(libsbml::ASTNode* node);
-void caratToPower(libsbml::ASTNode* node);
 void powerToCarat(libsbml::ASTNode* node);
 void GetUnitNames(libsbml::ASTNode* astn, std::set<std::string>& names);
 void GetFunctionNames(libsbml::ASTNode* astn, std::set<std::string>& names);

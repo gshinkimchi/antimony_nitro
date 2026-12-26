@@ -5,9 +5,6 @@
 
 #include <sbml/SBMLTypes.h>
 
-#ifndef NCELLML
-#include "cellmlx.h"
-#endif
 
 #include "antimony_api_cpp.h"
 #include "antimony_api.h"

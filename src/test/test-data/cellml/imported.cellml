@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.cellml.org/cellml/2.0#" xmlns:cellml="http://www.cellml.org/cellml/2.0#" name="imported">
+  <units name="millisecond">
+    <unit prefix="milli" units="second"/>
+  </units>
+  <component name="decay">
+    <variable name="t" units="millisecond" interface="public"/>
+    <variable name="x" units="dimensionless" interface="public" initial_value="5"/>
+    <variable name="k" units="dimensionless" interface="public"/>
+    <math xmlns="http://www.w3.org/1998/Math/MathML">
+      <apply>
+        <eq/>
+        <apply><diff/><bvar><ci>t</ci></bvar><ci>x</ci></apply>
+        <apply><minus/><apply><times/><ci>k</ci><ci>x</ci></apply></apply>
+      </apply>
+    </math>
+  </component>
+</model>
