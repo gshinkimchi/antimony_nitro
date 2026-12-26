@@ -55,10 +55,11 @@ python compare.py A B
 
 `WORKERS=8` makes the first three use more processes. The default is 4, to keep memory use low.
 
-Comparing with the original cannot find an error that the original has, too. These two compare values instead:
+Comparing with the original cannot find an error that the original has, too. These compare values instead:
 
 ```bash
 PYTHONPATH=PKG python formulas.py COUNT SEED     # random formulas, from SBML to Antimony and back
+PYTHONPATH=PKG python simulate.py MODEL...       # from SBML to Antimony and back, simulated with libroadrunner
 PYTHONPATH=PKG python cellml.py MODEL...         # to CellML and back, simulated with libroadrunner
 ```
 

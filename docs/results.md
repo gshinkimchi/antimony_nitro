@@ -107,6 +107,21 @@ The first published version of this fork (commit dee52fdc) still had these error
 
 More errors may still be found with models that are unlike all of these. In that case, please report them.
 
+**The values.** A comparison with the original cannot find an error that the original has, too. So values were compared as well:
+
+- *Formulas* (`benchmark/formulas.py`): about 90,000 random formulas went from SBML to Antimony and back, and were calculated before and after. All gave the same value. With the original, 208 of 2,156 did not.
+- *Simulations* (`benchmark/simulate.py`): libRoadRunner simulated 2,767 models, the SBML Test Suite and BioModels, once from the SBML file itself and once after it went to Antimony and back. Besides the results over time, all values and rates were compared at the start, and with both models in the same state.
+
+| Simulated models | Number |
+|---|---:|
+| The same | 2,529 |
+| The same in each state, but the solver took other steps, so the results over time differ slightly (BioModels 248, 339 and 578) | 3 |
+| Different | 0 |
+| Refused, because libSBML reports errors in the file (BioModels 546, 956, 1065, 1096 and 1098) | 5 |
+| Could not be simulated, mostly because of algebraic rules, delays or flux balance models without rates | 230 |
+
+This found several errors that the original has too, such as lost parentheses and stoichiometries that were cut to six digits. They are fixed here. The models of the last row were only checked by comparing the text.
+
 **Antimony's own tests** all pass, with and without the fast path.
 
 ## Repeating it

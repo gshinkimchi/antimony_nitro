@@ -38,8 +38,8 @@ After a model went to CellML and back, it has rate rules instead of reactions, a
 
 A model that would give other results is an error, and nothing is written:
 
-- To CellML: events, delays, random numbers, fast reactions, and a few functions that CellML doesn't have, such as `factorial`.
-- From CellML: resets, and models with fewer equations than unknown variables.
+- To CellML: events, delays, fast reactions, random numbers, and functions that CellML doesn't have, such as `factorial` and `quotient`. Also a model in which something is missing that the equations need: a stoichiometry, the size of a compartment, the definition of a function, or a value on which an initial value depends.
+- From CellML: resets, `reaction` elements of CellML 1, derivatives other than first ones, units with an offset, such as degrees Fahrenheit, imports from the internet, and models with fewer or more equations than unknown variables.
 
 Left out are annotations, notes, layouts, flux balance information and constraints. For what may be missed, such as constraints and symbols without a value, there is a warning.
 
@@ -48,10 +48,22 @@ Left out are annotations, notes, layouts, flux balance information and constrain
 - **Against libCellML.** Models were written as CellML and turned into a program by libCellML 0.7.2. Its rates and values were compared with those of libRoadRunner for the original SBML.
 - **There and back.** Models were written as CellML, read again, and simulated at both ends with libRoadRunner (`benchmark/cellml.py`).
 - **Reading.** The CellML files among the tests of libCellML were read, and compared with the program that libCellML makes of them.
-- **Damaged files.** @FUZZ@ files with random damage gave an error or a model, and no crash.
+- **Damaged files.** 12,000 files with random damage gave an error or a model, and no crash.
 
 | Models | Number | Same | Refused | Cannot be compared | Different |
 |---|---:|---:|---:|---:|---:|
 | SBML Test Suite, against libCellML | 1,692 | 1,121 | 532 | 39 | 0 |
-| BioModels, against libCellML | @TBL@ |
+| BioModels, against libCellML | 1,075 | 867 | 173 | 31 | 4 |
+| SBML Test Suite, there and back | 1,692 | 1,043 | 532 | 117 | 0 |
+| BioModels, there and back | 1,075 | 875 | 173 | 23 | 4 |
 
+"Refused" are models with events, delays and the other things above. "Cannot be compared" are:
+
+- models without rates, such as those for flux balance, which have fewer equations than unknown variables;
+- algebraic rules, which libRoadRunner cannot simulate. The 83 of the Test Suite were compared with libCellML instead, and are the same;
+- files with errors in the SBML, and models whose simulation took longer than a minute.
+
+The differences are not errors of the translation:
+
+- BioModels 162, 490, 550, 633, 635 and 636: rates that are almost zero, because large terms cancel each other. The order of the terms changes the rounding.
+- BioModel 801: the Python code that libCellML writes lacks a pair of brackets. Its equations are right.

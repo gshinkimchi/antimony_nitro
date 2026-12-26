@@ -752,9 +752,29 @@ void checkConsistencyExceptUnits(SBMLDocument* doc)
     }
   }
 
+  // If the file has a prefix for SBML itself ('<sbml:model>'), libSBML looks for a package with that name when
+  // it flattens submodels, and crashes.  The elements have been read already, so nothing needs the prefix now.
+  bool readable = true;
+  XMLNamespaces* namespaces = doc->getNamespaces();
+  const string core = SBMLNamespaces::getSBMLNamespaceURI(doc->getLevel(), doc->getVersion());
+  if (namespaces != NULL && namespaces->hasURI(core) && !namespaces->hasNS(core, "")) {
+    const string package = namespaces->getURI("");
+    namespaces->remove(namespaces->getPrefix(core));
+    namespaces->add(core);
+    if (!package.empty()) {
+      SBMLExtension* extension = SBMLExtensionRegistry::getInstance().getExtension(package);  // a copy
+      if (extension != NULL && !namespaces->hasURI(package)) {
+        namespaces->add(package, extension->getName());
+      }
+      delete extension;
+      // libSBML cannot read package attributes without a prefix.  It has said so, and would crash now.
+      readable = doc->getNumErrors(LIBSBML_SEV_ERROR) + doc->getNumErrors(LIBSBML_SEV_FATAL) == 0;
+    }
+  }
+
   doc->setConsistencyChecks(LIBSBML_CAT_UNITS_CONSISTENCY, false);
   useThisAssignmentCycles();
-  doc->checkConsistency();
+  if (readable) doc->checkConsistency();
 
   for (size_t h = 0; h < hidden.size(); h++) {
     hidden[h].first->setGraphicalObjectId(hidden[h].second);

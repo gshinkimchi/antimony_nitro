@@ -19,7 +19,7 @@ string SizeTToString(size_t number)
   return ostr.str();
 }
 
-//Six digits if that is all there is, and otherwise as many as a double has.
+//Six digits if that is all there is, and otherwise 15, as in formulas.
 string DoubleToString(double number)
 {
   ostringstream brief, full;

@@ -30,7 +30,8 @@ The output is the same as the original's, byte for byte, except for the fixes be
 - Problems that users reported: slow layouts ([191](https://github.com/sys-bio/antimony/issues/191)), `uncertParameter` without a value ([190](https://github.com/sys-bio/antimony/issues/190)), `const` with a rule ([189](https://github.com/sys-bio/antimony/issues/189)), expressions over several lines ([188](https://github.com/sys-bio/antimony/issues/188)), arrowhead styles ([121](https://github.com/sys-bio/antimony/issues/121)) and replaced stoichiometries ([63](https://github.com/sys-bio/antimony/issues/63)).
 - Wrong results, found while testing:
   - Formulas from SBML lost parentheses, and then had another value: `(-1)^2` became `-1^2`, which is -1, and `(a^b)^c` became `a^b^c`, which is `a^(b^c)`.
-  - Multipliers of units were cut to six digits.
+  - Stoichiometries, the limits of constraints and the multipliers of units were cut to six digits: `4.33333333 S1` became `4.33333 S1`.
+  - A species that replaces one of a submodel, but is in another compartment, was put into the compartment of the submodel.
   - Units whose names differ only by an `s` at the end became one unit, and `seconds` always became `second`, even if it was defined as something else.
   - A parameter with the name of a unit, such as `volt`, lost its value if the model also used that unit. If something had to be renamed, the new name could be that of something else.
   - Charges of species were read as 0 from SBML files with version 1 or 2 of the `fbc` package.
@@ -44,9 +45,9 @@ The output is the same as the original's, byte for byte, except for the fixes be
   - Errors gave a wrong line number after a comment or a note of several lines.
   - A reaction with a rate that Antimony cannot read disappeared without a word. Now there is a warning.
 - Fractions of whole numbers: libSBML reads `(1/2)` as one number. So `exp(1/2)` and `f(1/2)` were rejected, and an SBML model could even lose the equation that had such a fraction.
-- Texts that Antimony wrote but could not read: `--1`, and units with a multiplier such as `1e+06e-18`.
-- Other valid models that were rejected: formulas with infinity or "not a number" in SBML, files with old Mac line ends, and SBML with functions called within each other many times.
-- Crashes, also found while testing: bare numbers together with a layout, constraints that are not flux bounds, replaced uncertainties, deleted reactions in submodels of submodels, and SBML with the wrong namespace. Some layouts never finished loading.
+- Texts that Antimony wrote but could not read: `--1`, units with a multiplier such as `1e+06e-18`, and notes that quote an SBML file.
+- Other valid models that were rejected: flux bounds such as `J0 < 1e6`, formulas with infinity or "not a number" in SBML, files with old Mac line ends, and SBML with functions called within each other many times.
+- Crashes, also found while testing: bare numbers together with a layout, constraints that are not flux bounds, replaced uncertainties, deleted reactions in submodels of submodels, submodels in a file that has a prefix for SBML itself (`<sbml:model>`), and SBML with the wrong namespace. Some layouts never finished loading.
 - The same model always gets the same automatic layout.
 
 Not done: the editor QTAntimony has no tab for Matlab ([26](https://github.com/sys-bio/antimony/issues/26)) or CellML.

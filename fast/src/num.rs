@@ -24,7 +24,7 @@ pub fn fmt_g(v: f64, prec: usize) -> String {
     String::from_utf8(out).unwrap()
 }
 
-/// Six digits if that is all there is, and otherwise as many as a double has.
+/// Six digits if that is all there is, and otherwise 15, as in formulas.
 pub fn exact(v: f64) -> String {
     let (brief, full) = (fmt_g(v, 6), fmt_g(v, 15));
     if brief.parse::<f64>() == full.parse::<f64>() { brief } else { full }

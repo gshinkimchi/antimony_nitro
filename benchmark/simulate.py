@@ -37,15 +37,21 @@ def same_in_same_state(path, sbml, names, renamed):
             if end: a.simulate(start, end, 2)
         except RuntimeError: break  # the solver cannot get there
         b.model.setTime(a.model.getTime())
-        for n in names:
-            try: b.setValue(renamed.get(n, n), a.getValue(n))
-            except (RuntimeError, ValueError): pass  # the model calculates it
-        for n in names:
-            if not equal(float(a.getValue(n)), float(b.getValue(renamed.get(n, n)))): return print('  ', n, end, a.getValue(n), b.getValue(renamed.get(n, n)))
+        for copied in (False, True) if end == 0 else (True,):  # at the start, they must be the same without a copy
+            for n in names if copied else ():
+                try: b.setValue(renamed.get(n, n), a.getValue(n))
+                except (RuntimeError, ValueError) as e:  # the model calculates it, or
+                    if 'stoichiometry' in str(e): raise  # it is negative, which libRoadRunner can calculate with but not set
+            for n in names:
+                x, y = float(a.getValue(n)), float(b.getValue(renamed.get(n, n)))
+                if not equal(x, y): return print('  ', n, end, copied, x, y)
         # The rate of a species is a sum, in which large terms can cancel each other.
         largest = max([abs(a.getValue(n)) for n in reactions] + [0])
         for n in changing:
-            if not equal(float(a.getValue(n + "'")), float(b.getValue(renamed.get(n, n) + "'")), 1e-13 * largest): return print('  ', n + "'", end, a.getValue(n + "'"), b.getValue(renamed.get(n, n) + "'"))
+            try: x = float(a.getValue(n + "'"))
+            except (RuntimeError, ValueError): continue  # a rule sets it, so it was compared above
+            y = float(b.getValue(renamed.get(n, n) + "'"))
+            if not equal(x, y, 1e-13 * largest): return print('  ', n + "'", end, x, y)
     return True
 
 
