@@ -10,9 +10,9 @@ Antimony comes with [its own benchmark](src/test/runtime_evaluation/evaluation.p
 
 | | Antimony 3.3.0 | antimony_nitro | |
 |---|---:|---:|---:|
-| SBML to Antimony | 19.48 s | 18.4 ms | **1,058 times faster** |
-| Antimony to SBML | 13.30 s | 16.8 ms | **790 times faster** |
-| Both | 32.78 s | 35.3 ms | **930 times faster** |
+| SBML to Antimony | 20.19 s | 18.2 ms | **1,109 times faster** |
+| Antimony to SBML | 13.76 s | 12.5 ms | **1,097 times faster** |
+| Both | 33.96 s | 30.7 ms | **1,104 times faster** |
 
 This isn't the speedup for every model:
 

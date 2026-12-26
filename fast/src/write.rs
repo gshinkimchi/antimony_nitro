@@ -105,7 +105,7 @@ impl<'a> Writer<'a> {
             (0, Self::objectives),
             (0, Self::gene_products),
         ];
-        match split::sections(m.n, sections.iter().map(|s| s.0)) {
+        match split::sections(m.n, 96, sections.iter().map(|s| s.0)) {
             None => {
                 for (n, write) in sections {
                     write(self, 0..n)?;

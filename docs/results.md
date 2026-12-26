@@ -9,23 +9,23 @@ Measured on 2026-12-25 on an Apple M5 Pro with macOS 26. "Original" is the offic
 | BioModel | SBML to Antimony | | | Antimony to SBML | | |
 |---|---:|---:|---:|---:|---:|---:|
 | | original | fork | | original | fork | |
-| 235 | 0.72 s | 1.11 ms | 644× | 0.66 s | 0.90 ms | 740× |
-| 469 | 1.94 s | 1.36 ms | 1,425× | 0.90 s | 1.23 ms | 725× |
-| 470 | 1.90 s | 1.67 ms | 1,142× | 0.74 s | 1.46 ms | 505× |
-| 472 | 1.32 s | 1.08 ms | 1,217× | 0.49 s | 1.09 ms | 450× |
-| 473 | 1.40 s | 1.17 ms | 1,204× | 0.53 s | 1.17 ms | 452× |
-| 496 | 1.37 s | 1.47 ms | 930× | 0.56 s | 0.97 ms | 576× |
-| 497 | 1.37 s | 1.51 ms | 912× | 0.56 s | 0.99 ms | 569× |
-| 1061 | 1.24 s | 1.42 ms | 874× | 1.09 s | 1.41 ms | 770× |
-| 1062 | 3.65 s | 3.38 ms | 1,081× | 3.20 s | 3.53 ms | 905× |
-| 1063 | 4.57 s | 4.25 ms | 1,074× | 4.58 s | 4.09 ms | 1,120× |
-| **All ten** | **19.48 s** | **18.41 ms** | **1,058×** | **13.30 s** | **16.84 ms** | **790×** |
+| 235 | 0.74 s | 1.12 ms | 657× | 0.69 s | 0.82 ms | 842× |
+| 469 | 2.04 s | 1.31 ms | 1,554× | 0.95 s | 0.84 ms | 1,125× |
+| 470 | 1.96 s | 1.67 ms | 1,176× | 0.76 s | 0.94 ms | 811× |
+| 472 | 1.38 s | 1.10 ms | 1,255× | 0.51 s | 0.78 ms | 653× |
+| 473 | 1.48 s | 1.16 ms | 1,275× | 0.55 s | 0.78 ms | 708× |
+| 496 | 1.40 s | 1.48 ms | 950× | 0.58 s | 0.71 ms | 814× |
+| 497 | 1.41 s | 1.51 ms | 929× | 0.58 s | 0.73 ms | 805× |
+| 1061 | 1.30 s | 1.41 ms | 924× | 1.13 s | 1.14 ms | 986× |
+| 1062 | 3.78 s | 3.18 ms | 1,191× | 3.31 s | 2.68 ms | 1,236× |
+| 1063 | 4.71 s | 4.27 ms | 1,101× | 4.71 s | 3.13 ms | 1,503× |
+| **All ten** | **20.19 s** | **18.21 ms** | **1,109×** | **13.76 s** | **12.54 ms** | **1,097×** |
 
-In both directions together, that is 32.78 s against 35.3 ms: **930 times faster**. This was measured with the first published version of this fork. The current one gives the same within 2%.
+In both directions together, that is 33.96 s against 30.7 ms: **1,104 times faster**.
 
-So SBML to Antimony is more than 1,000 times faster for these models as a whole, and Antimony to SBML is not.
+So both directions are more than 1,000 times faster for these models as a whole, but not for each of them. The time of the original varies by a few percent. In its fastest run it took 19.48 s and 13.30 s, and compared with that, the fork is 1,070 and 1,061 times faster.
 
-**One core.** The fast path uses up to 10 threads for these models, and the original uses one. With a build that is limited to one core, the totals are 46.4 ms and 29.4 ms: 420 and 453 times faster.
+**One core.** The fast path uses up to 10 threads for these models, and the original uses one. With a build that is limited to one core, the totals are 46.4 ms and 29.4 ms: 420 and 453 times faster than 19.48 s and 13.30 s. This was measured with the first published version of this fork, and the time on one core has changed by less than 2% since.
 
 **Memory.** The whole benchmark needs up to 0.8 GB with the fork and 2.5 GB with the original.
 
@@ -84,7 +84,7 @@ Yes, for everything that was tested, except for the errors of the original that 
 | SBML Test Suite, all versions of each case | about 33,000 | 0 |
 | Random models and random edits, both directions | about 300,000 | 0 |
 | Every SBO term, unit, type of number and kind of name, in every place (`benchmark/tables.py`) | about 52,000 | 0 |
-| Random sequences of calls: loads, errors, `revertTo`, `clearPreviousLoads`, settings and all other functions (`benchmark/sequences.py`) | 41,000 | 0 |
+| Random sequences of calls: loads, errors, `revertTo`, `clearPreviousLoads`, settings and all other functions (`benchmark/sequences.py`) | 49,000 | 0 |
 
 For `revertTo`, about 2,300 models were also compared with what the original gives directly after loading them: no differences.
 
@@ -94,7 +94,7 @@ One group was left out of the last column: for about 60 models, an output differ
 
 For another 1,538 models, the ways to load and save were compared too: files with other line ends, encodings or no final line end, and each of the settings.
 
-**The fast path against the C++ code of this fork.** The fast path must write the same bytes, or leave the model alone. More than 4 million models were tried, among them 800,000 with one systematic change to a real SBML file: an element moved, renamed or repeated, a namespace moved, an attribute with another value. More than 600,000 others have each word in the source code of Antimony, and of the mathematics of libSBML, as the name of everything that can have one (`benchmark/names.py`), and 90,000 are random models with rarer features of SBML (`benchmark/random_sbml.py`); for these, the text was compared with that of the original package. The 41,000 sequences of calls are the same too.
+**The fast path against the C++ code of this fork.** The fast path must write the same bytes, or leave the model alone. More than 4 million models were tried, among them 800,000 with one systematic change to a real SBML file: an element moved, renamed or repeated, a namespace moved, an attribute with another value. More than 600,000 others have each word in the source code of Antimony, and of the mathematics of libSBML, as the name of everything that can have one (`benchmark/names.py`), and 90,000 are random models with rarer features of SBML (`benchmark/random_sbml.py`); for these, the text was compared with that of the original package. The 49,000 sequences of calls are the same too. Another 300,000 random models gave the same on several cores as on one.
 
 These tests did find errors of this fork, and they are fixed. The most important ones: the fast path chose the wrong arrow for two SBO terms, accepted a model with an annotation that libSBML rejects, the C++ code dropped the functions of some Level 2 models with wrong units, and `clearPreviousLoads` kept a model that the C++ code had loaded since the previous call. Each has a test now, or a row in the tables.
 

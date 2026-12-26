@@ -255,8 +255,7 @@ impl Model {
             self.tk = *t;
             if matches!(t.k, T_WORD | T_FUNC | T_CONST) {
                 // The parser may know more about it than who read it.
-                self.tk.v = part.syms[t.v as usize];
-                self.tk.k = self.syms[self.tk.v as usize].kind;
+                (self.tk.v, self.tk.k) = part.syms[t.v as usize];
             } else if t.s.off & EXTRA != 0 {
                 self.tk.s.off += part.extra;
             }
@@ -376,7 +375,7 @@ impl Model {
                         p += 1;
                     }
                     self.pos = p + 3;
-                    self.tk = Tok { k: T_TEXT, v: 0, s: Str { off: from as u32, len: (p - from) as u32 } };
+                    self.tk = Tok { k: T_TEXT, v: 1, s: Str { off: from as u32, len: (p - from) as u32 } };
                     return Ok(());
                 }
                 0 if p >= self.n => return self.token(T_EOF, 0, self.n, self.n),
@@ -448,6 +447,7 @@ impl Model {
             }
         }
         let mut s = Str { off: from as u32, len: (p - from) as u32 };
+        let odd = self.src[from..p].iter().fold(false, |o, c| o | (*c < b' '));
         if escaped {
             let mut t = Vec::with_capacity(p - from);
             let mut i = from;
@@ -461,7 +461,7 @@ impl Model {
             s = self.keep(&t);
         }
         self.pos = p + 1;
-        self.tk = Tok { k: T_TEXT, v: 0, s };
+        self.tk = Tok { k: T_TEXT, v: odd as u32, s };
         Ok(())
     }
 

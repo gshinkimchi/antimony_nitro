@@ -30,6 +30,11 @@ use split::Pieces;
 impl Model {
     pub fn load(&mut self, text: &[u8]) -> R<()> {
         self.reset(text)?;
+        // Room for as many names as there usually are.
+        let names = (text.len() / 64).next_power_of_two().min(1 << 16);
+        if names > self.table.len() {
+            self.table = vec![0; names];
+        }
         self.parse_split()?;
         self.finish()?;
         self.c_name = [self.b(self.id), b"\0"].concat();

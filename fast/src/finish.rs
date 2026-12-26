@@ -405,9 +405,11 @@ impl Model {
             self.vars[*v as usize].mark = if written { 3 } else { 2 };
             self.canon.push(if written { Some(canon[i].clone()) } else { None });
         }
+        let mut known = Vec::new();
         for x in &self.vars {
-            if x.unit != NONE {
+            if x.unit != NONE && !known.contains(&x.unit) {
                 self.known_unit(self.unit_name(x.unit))?;
+                known.push(x.unit);
             }
         }
         for u in &self.subst_units {
@@ -443,7 +445,18 @@ impl Model {
         }
         let mut notes = std::mem::take(&mut self.notes);
         notes.sort_by_key(|n| n.0);
-        let groups: Vec<_> = notes.chunk_by(|a, b| a.0 == b.0).collect();
+        let mut groups: Vec<_> = notes.chunk_by(|a, b| a.0 == b.0).collect();
+        groups.retain(|group| {
+            let [(ann, s)] = group else { return true };
+            let early = self.early_notes.binary_search_by_key(&s.off, |n| n.0.off);
+            let (Ok(i), true) = (early, *ann != self.ann) else { return true };
+            let (text, part, html) = self.early_notes[i];
+            if text.len != s.len {
+                return true;
+            }
+            (self.anns[*ann as usize].part, self.anns[*ann as usize].html) = (part, html);
+            false
+        });
         let write = |groups: &[&[(u32, Str)]]| {
             let (mut html, mut ends) = (Vec::with_capacity(groups.len() * 160), Vec::with_capacity(groups.len()));
             for group in groups {
