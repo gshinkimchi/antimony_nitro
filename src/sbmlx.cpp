@@ -1,4 +1,5 @@
 #include <cassert>
+#include <cmath>
 #include <limits>
 #include <string>
 #include <vector>
@@ -109,6 +110,49 @@ void removeGlobalFunctionIDs(ASTNode_t* node)
   }
 }
 
+static bool IsUnaryMinus(const ASTNode* node)
+{
+  return node->getType() == AST_MINUS && node->getNumChildren() == 1;
+}
+
+static bool IsNegativeNumber(const ASTNode* node)
+{
+  switch (node->getType()) {
+  case AST_INTEGER:
+    return node->getInteger() < 0;
+  case AST_REAL:
+  case AST_REAL_E:
+    return !std::isnan(node->getMantissa()) && std::signbit(node->getMantissa());
+  default:
+    return false;
+  }
+}
+
+//libSBML leaves out some parentheses that matter when the text is read again:  '-1^2' is -(1^2), 'a^b^c' is
+// a^(b^c), and Antimony cannot read '--1'.  A name is written as it is, so this puts them into one.
+static void MakeReadable(ASTNode* node)
+{
+  for (unsigned int c = 0; c < node->getNumChildren(); c++) {
+    MakeReadable(node->getChild(c));
+  }
+  if (node->getType() == AST_REAL && !std::isfinite(node->getReal())) {
+    //libSBML writes 'INF' and 'NaN', which are ordinary names in Antimony.
+    const double number = node->getReal();
+    node->setType(AST_NAME);
+    node->setName(std::isnan(number) ? "nan" : number > 0 ? "inf" : "(-inf)");
+  }
+  if (node->getNumChildren() == 0) return;
+  const ASTNode* first = node->getChild(0);
+  if ((IsUnaryMinus(node) && (IsUnaryMinus(first) || IsNegativeNumber(first)))
+      || (node->getType() == AST_POWER && (first->getType() == AST_POWER || IsNegativeNumber(first)))) {
+    char* text = SBML_formulaToL3String(first);
+    ASTNode* name = new ASTNode(AST_NAME);
+    name->setName((string("(") + text + ")").c_str());
+    free(text);
+    node->replaceChild(0, name, true);
+  }
+}
+
 string parseASTNodeToString(const ASTNode* ASTform, bool carat) {
   if (ASTform==NULL) return "";
   ASTNode clone(*ASTform);
@@ -117,6 +161,7 @@ string parseASTNodeToString(const ASTNode* ASTform, bool carat) {
   if (carat) {
     powerToCarat(&clone);
   }
+  MakeReadable(&clone);
 
 #if LIBSBML_VERSION >= 50900
   char* formula = SBML_formulaToL3String(&clone);
@@ -306,19 +351,6 @@ void makeUnitlessNumbersDimensionless(ASTNode* node)
   }
   for (unsigned int c = 0; c < node->getNumChildren() ; c++) {
     makeUnitlessNumbersDimensionless(node->getChild(c));
-  }
-}
-
-void caratToPower(ASTNode* node)
-{
-  if (node == NULL) {
-    return;
-  }
-  if (node->getType() == AST_POWER) {
-    node->setType(AST_FUNCTION_POWER);
-  }
-  for (unsigned int c = 0; c < node->getNumChildren() ; c++) {
-    caratToPower(node->getChild(c));
   }
 }
 

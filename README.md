@@ -26,8 +26,13 @@ This isn't the speedup for every model:
 
 The output is the same as the original's, byte for byte, except for the fixes below. [How this was checked](docs/results.md#is-the-output-the-same).
 
+- [CellML](docs/cellml.md) can be read and written, without another library ([86](https://github.com/sys-bio/antimony/issues/86)).
 - Problems that users reported: slow layouts ([191](https://github.com/sys-bio/antimony/issues/191)), `uncertParameter` without a value ([190](https://github.com/sys-bio/antimony/issues/190)), `const` with a rule ([189](https://github.com/sys-bio/antimony/issues/189)), expressions over several lines ([188](https://github.com/sys-bio/antimony/issues/188)), arrowhead styles ([121](https://github.com/sys-bio/antimony/issues/121)) and replaced stoichiometries ([63](https://github.com/sys-bio/antimony/issues/63)).
 - Wrong results, found while testing:
+  - Formulas from SBML lost parentheses, and then had another value: `(-1)^2` became `-1^2`, which is -1, and `(a^b)^c` became `a^b^c`, which is `a^(b^c)`.
+  - Multipliers of units were cut to six digits.
+  - Units whose names differ only by an `s` at the end became one unit, and `seconds` always became `second`, even if it was defined as something else.
+  - A parameter with the name of a unit, such as `volt`, lost its value if the model also used that unit. If something had to be renamed, the new name could be that of something else.
   - Charges of species were read as 0 from SBML files with version 1 or 2 of the `fbc` package.
   - Fractional exponents of units, such as 1.5, were cut to a whole number.
   - `revertTo` refused models that define functions, damaged models that use conversion factors, lost layout colors, wrote empty rules (`sub1.p80 := ;`), and gave libSBML's warnings twice. Now a model is the same after `revertTo` as after loading it. In files with several models, the earlier ones lost `model.conversionFactor` and layout colors.
@@ -39,11 +44,12 @@ The output is the same as the original's, byte for byte, except for the fixes be
   - Errors gave a wrong line number after a comment or a note of several lines.
   - A reaction with a rate that Antimony cannot read disappeared without a word. Now there is a warning.
 - Fractions of whole numbers: libSBML reads `(1/2)` as one number. So `exp(1/2)` and `f(1/2)` were rejected, and an SBML model could even lose the equation that had such a fraction.
-- Other valid models that were rejected: files with old Mac line ends, and SBML with functions called within each other many times.
+- Texts that Antimony wrote but could not read: `--1`, and units with a multiplier such as `1e+06e-18`.
+- Other valid models that were rejected: formulas with infinity or "not a number" in SBML, files with old Mac line ends, and SBML with functions called within each other many times.
 - Crashes, also found while testing: bare numbers together with a layout, constraints that are not flux bounds, replaced uncertainties, deleted reactions in submodels of submodels, and SBML with the wrong namespace. Some layouts never finished loading.
 - The same model always gets the same automatic layout.
 
-Not done: CellML 2 ([86](https://github.com/sys-bio/antimony/issues/86)) and a Matlab tab in the editor ([26](https://github.com/sys-bio/antimony/issues/26)).
+Not done: the editor QTAntimony has no tab for Matlab ([26](https://github.com/sys-bio/antimony/issues/26)) or CellML.
 
 ## Installing it
 
@@ -63,6 +69,7 @@ What it does contain is the code of the original in C++, with changes, and the l
 ## More
 
 - [docs/results.md](docs/results.md): all measurements, and how the results were checked
+- [docs/cellml.md](docs/cellml.md): what is translated to and from CellML, and how that was checked
 - [docs/architecture.md](docs/architecture.md): how the code is put together
 - [docs/competitive-brief.md](docs/competitive-brief.md): what users struggle with, and other tools
 - [fast/README.md](fast/README.md): the Rust fast path
