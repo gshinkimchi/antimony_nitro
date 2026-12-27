@@ -91,11 +91,13 @@ For `revertTo`, about 2,300 models were also compared with what the original giv
 
 Two things could not be compared. The original crashed on some inputs (in 1 or 2 of each 8,000 sequences, and for 117 of the files with a prefix, for example). And it starts automatic layouts at random positions, so its positions differ from run to run.
 
-The first four rows were compared again on 2026-12-26, shortly before the last change to the code, which only concerns the functions of the `distrib` package. For the sequences, 8,000 were repeated. The other rows, and the numbers for the fast path below, are sums over several versions; the fast path itself has not changed since.
+The first four rows were compared again on 2026-12-26, shortly before the last change to the code, which only concerns the functions of the `distrib` package. The 17,194 files that mention `distrib` were checked again after it. For the sequences, 8,000 were repeated. The other rows, and the numbers for the fast path below, are sums over several versions; the fast path itself has not changed since.
 
-In that last run, the original gave no answer for 877 of the 371,679 random files and files of the Test Suite, because it crashed or needed more than 4 seconds. These are not compared. The same is true for three very large models, BioModels 1062, 1063 and 1093.
+In that last run, the original gave no answer for 878 of the 371,679 random files and files of the Test Suite, because it crashed, or needed more than 4 seconds or 1 GB of memory. These are not compared. BioModels 1062 and 1063 were compared only without their annotations, 1063 in four parts. BioModels 1093 and the example texts of 1062 and 1063 are not compared at all, because the original needs more than 1 GB for each.
 
-**The order must not matter.** About 342,000 of these files were loaded one after the other in the same process, and then again in reverse order. This found one more error, which the original has too: after a file with the `distrib` package, libSBML accepted the functions of that package in files without it. That is fixed. In the original, a few models give another result after certain other models than they do alone.
+Two small files with random edits are still a problem, as in the original: libSBML never finishes reading one of them, and the other needs more than 1 GB of memory.
+
+**The order must not matter.** About 342,000 of these files were loaded one after the other, up to 1,000 in the same process, and then again in reverse order. This found one more error, which the original has too: after a file with the `distrib` package, libSBML accepted the functions of that package in files without it. That is fixed. In the original, a few models give another result after certain other models than they do alone.
 
 One thing that both have in common: in a few models with submodels or drawings, `getAntimonyString` gives slightly more after `getSBMLString` was called, such as a unit definition that nothing uses (`unit submod1_mole = mole`), or one more warning. No values change.
 
