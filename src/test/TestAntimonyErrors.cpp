@@ -803,6 +803,32 @@ TEST(AntimonyErrors, rulesOfOneLevelOnly)
 
 // Models with character references in their notes are checked in another way.  They must give the same messages
 // as others, and must not change how the models after them are checked.
+//libSBML never finished reading this.
+TEST(AntimonyErrors, reactionInListOfProducts)
+{
+  const string start = "<sbml xmlns=\"http://www.sbml.org/sbml/level2\" level=\"2\" version=\"1\"><model id=\"m\"><listOfReactions><reaction id=\"r\"><listOfProducts>";
+  const string end = "</listOfProducts></reaction></listOfReactions></model></sbml>";
+  clearPreviousLoads();
+  EXPECT_EQ(loadSBMLString((start + "<reaction id=\"s\"><annotation><a xmlns=\"http://a.org\"/></annotation><kineticLaw/></reaction>" + end).c_str()), -1);
+  EXPECT_NE(string(getLastError()), "");
+  freeAll();
+}
+
+//libSBML used all of the memory for this.
+TEST(AntimonyErrors, polygonSegmentWithoutEnd)
+{
+  const string sbml = "<sbml xmlns=\"http://www.sbml.org/sbml/level2/version3\" level=\"2\" version=\"3\"><model id=\"m\"><annotation>"
+    "<listOfLayouts xmlns=\"http://projects.eml.org/bcb/sbml/level2\"><layout id=\"l\"><annotation>"
+    "<listOfRenderInformation xmlns=\"http://projects.eml.org/bcb/sbml/render/level2\"><renderInformation id=\"i\"><listOfStyles><style id=\"s\"><g>"
+    "<polygon><listOfCurveSegments><curveSegment xsi:type=\"LineSegment\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><start x=\"1\" y=\"1\"/></curveSegment></listOfCurveSegments></polygon>"
+    "</g></style></listOfStyles></renderInformation></listOfRenderInformation></annotation><dimensions width=\"1\" height=\"1\"/></layout></listOfLayouts>"
+    "</annotation><listOfParameters><parameter id=\"k\" value=\"1\"/></listOfParameters></model></sbml>";
+  clearPreviousLoads();
+  EXPECT_NE(loadSBMLString(sbml.c_str()), -1) << getLastError();
+  EXPECT_NE(string(getAntimonyString(NULL)).find("k = 1"), string::npos);
+  freeAll();
+}
+
 //What a file may use must not depend on the files before it.
 TEST(AntimonyErrors, distribFunctionsWithoutThePackage)
 {

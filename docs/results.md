@@ -95,7 +95,7 @@ The first four rows were compared again on 2026-12-26, shortly before the last c
 
 In that last run, the original gave no answer for 878 of the 371,679 random files and files of the Test Suite, because it crashed, or needed more than 4 seconds or 1 GB of memory. These are not compared. BioModels 1062 and 1063 were compared only without their annotations, 1063 in four parts. BioModels 1093 and the example texts of 1062 and 1063 are not compared at all, because the original needs more than 1 GB for each.
 
-Two small files with random edits are still a problem, as in the original: libSBML never finishes reading one of them, and the other needs more than 1 GB of memory.
+With two small files with random edits, the original never finishes, and one of them fills the memory. That comes from two errors in libSBML. Both are fixed here: the files now give an error message at once.
 
 **The order must not matter.** About 342,000 of these files were loaded one after the other, up to 1,000 in the same process, and then again in reverse order. This found one more error, which the original has too: after a file with the `distrib` package, libSBML accepted the functions of that package in files without it. That is fixed. In the original, a few models give another result after certain other models than they do alone.
 

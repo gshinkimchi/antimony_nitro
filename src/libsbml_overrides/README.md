@@ -1,4 +1,6 @@
-# Faster libSBML validation
+# Changed files of libSBML
+
+## AssignmentCycles: faster validation
 
 `AssignmentCycles` is a copy of the validation rule with that name in
 [libSBML](https://github.com/sbmlteam/libsbml) (revision `b11dd8468`, LGPL
@@ -17,3 +19,12 @@ The class must keep the same members as in libSBML, because libSBML creates the
 objects. If a new version of libSBML changes these files, copy the changes here.
 If libSBML adopts this change, delete this directory and its entry in
 `CMakeLists.txt`.
+
+## Polygon: no endless loop
+
+`Polygon.cpp` is a copy of the file with that name, from the same revision and
+under the same license. The original never finished reading an old
+`<curveSegment>` without a `<start>` or an `<end>`, and used more and more
+memory. This version skips the segment. `useThisPolygon` makes the linker use it.
+The same rules apply: keep the members, copy later changes, and delete the file
+when libSBML has fixed this.

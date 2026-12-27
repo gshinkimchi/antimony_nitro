@@ -1,5 +1,8 @@
+#include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <vector>
@@ -21,6 +24,7 @@ extern bool CaselessStrCmp(bool caseless, const string& lhs, const string& rhs);
 #include "sbml/math/FormulaFormatter.h"
 #include "sbml/packages/layout/common/LayoutExtensionTypes.h"
 #include "sbml/SyntaxChecker.h"
+#include "sbml/util/CallbackRegistry.h"
 #include "sbmlnetwork/libsbmlnetwork_sbmldocument.h"
 #if LIBSBML_VERSION >= 50900
 #include "sbml/math/L3FormulaFormatter.h"
@@ -722,8 +726,9 @@ public:
   }
 };
 
-//Does nothing, but makes the linker use the file in libsbml_overrides, also with static libraries.
+//Do nothing, but make the linker use the files in libsbml_overrides, also with static libraries.
 void useThisAssignmentCycles();
+void useThisPolygon();
 
 void checkConsistencyExceptUnits(SBMLDocument* doc)
 {
@@ -781,9 +786,30 @@ void checkConsistencyExceptUnits(SBMLDocument* doc)
   }
 }
 
-// libSBML throws an exception for some elements if the document's namespace is that of another version.
-template <class Reader> static SBMLDocument* readDocument(Reader read, const char* what)
+// libSBML stays at the same place forever for some misplaced elements, such as a reaction with an annotation in a list of products.
+// It calls this once for each child it reads, so more calls than there are tags mean that it is stuck.
+class StopEndlessReading : public Callback
 {
+public:
+  explicit StopEndlessReading(const string& sbml) : m_left(count(sbml.begin(), sbml.end(), '<'))
+  {
+    //Compressed files are not counted right, and entities can stand for more tags.
+    size_t first = sbml.find_first_not_of("\xEF\xBB\xBF \t\r\n");
+    m_limited = first != string::npos && sbml[first] == '<' && sbml.find("<!ENTITY") == string::npos;
+    CallbackRegistry::addCallback(this);
+  }
+  ~StopEndlessReading() { CallbackRegistry::removeCallback(this); }
+  int process(SBMLDocument*) override { return m_limited && m_left-- <= 0 ? LIBSBML_OPERATION_FAILED : LIBSBML_OPERATION_SUCCESS; }
+private:
+  long long m_left;
+  bool m_limited;
+};
+
+// libSBML throws an exception for some elements if the document's namespace is that of another version.
+template <class Reader> static SBMLDocument* readDocument(Reader read, const char* what, const string& sbml)
+{
+  useThisPolygon();
+  StopEndlessReading stop(sbml);
   try
   {
     return read(what);
@@ -798,12 +824,13 @@ template <class Reader> static SBMLDocument* readDocument(Reader read, const cha
 
 SBMLDocument* readDocumentFromString(const char* sbml)
 {
-  return readDocument(readSBMLFromString, sbml);
+  return readDocument(readSBMLFromString, sbml, sbml);
 }
 
 SBMLDocument* readDocumentFromFile(const char* filename)
 {
-  return readDocument(readSBML, filename);
+  ifstream file(filename, ios::binary);
+  return readDocument(readSBML, filename, string(istreambuf_iterator<char>(file), istreambuf_iterator<char>()));
 }
 
 void removeSBOErrors(SBMLDocument* doc)

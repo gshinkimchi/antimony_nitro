@@ -321,6 +321,7 @@ file(GLOB LIBANTIMONY_SOURCES
     ${ANTIMONY_SRC_DIR}autolayout/libsbmlnetwork_autolayout.cpp
     ${ANTIMONY_SRC_DIR}autolayout/libsbmlnetwork_fruchterman_reingold_algorithm.cpp
     ${ANTIMONY_SRC_DIR}libsbml_overrides/AssignmentCycles.cpp
+    ${ANTIMONY_SRC_DIR}libsbml_overrides/Polygon.cpp
     ${ANTIMONY_SRC_DIR}annotated.cpp
     ${ANTIMONY_SRC_DIR}cellml.cpp
     ${ANTIMONY_SRC_DIR}constraint.cpp
