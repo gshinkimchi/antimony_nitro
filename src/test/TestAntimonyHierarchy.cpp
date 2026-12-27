@@ -438,5 +438,9 @@ TEST(AntimonyHierarchy, uses_values_of_submodels)
   const size_t b = nested.find("<comp:sBaseRef comp:idRef=\"B\">", m);
   ASSERT_NE(b, string::npos) << nested;
   EXPECT_NE(nested.find("<comp:sBaseRef comp:idRef=\"x\"/>", b), string::npos) << nested;
+  //If the formula stays in the submodel, the model doesn't need its references.
+  clearPreviousLoads();
+  EXPECT_NE(loadAntimonyString("model sub(p)\n  p = q + 6; p' = 8*q; q = 6\nend\nmodel *top()\n  A: sub(z);\nend\n"), -1);
+  EXPECT_EQ(string(getCompSBMLString(NULL)).find("A_q"), string::npos) << getCompSBMLString(NULL);
   freeAll();
 }

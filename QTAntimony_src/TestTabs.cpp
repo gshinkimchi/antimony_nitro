@@ -78,6 +78,9 @@ static QString save(const QTemporaryDir& dir, QString name, QString text)
 
 int main(int argc, char* argv[])
 {
+    qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& message) {
+        fprintf(stderr, "Qt:  %s\n", qPrintable(message));
+    });
     QTAntimony app(argc, argv);
     //Closes the messages about errors.
     QTimer closer;
@@ -157,6 +160,7 @@ int main(int argc, char* argv[])
         CHECK(w.tabs->textbox(0)->IsFailed());
     }
 
+    fprintf(stderr, "Now with files.\n");
     QTemporaryDir dir;
     const QString antimonyFile = save(dir, "a.txt", model), sbmlFile = save(dir, "a.xml", sbml), cellmlFile = save(dir, "a.cellml", cellml);
     const QString badSBML = save(dir, "bad.xml", QString(sbml).replace("</model>", "")), badCellML = save(dir, "bad.cellml", QString(cellml).replace("</math>", ""));

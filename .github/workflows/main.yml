@@ -590,6 +590,7 @@ jobs:
   test_matlab:
     name: Test the Matlab output with Octave
     needs: build_on_OSs
+    if: ${{ !cancelled() }} # It only needs one of the packages.
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:

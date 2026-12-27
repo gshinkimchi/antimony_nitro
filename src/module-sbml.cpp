@@ -3259,6 +3259,7 @@ void Module::SetAssignmentFor(Model* sbmlmod, const Variable* var, const map<con
   string cc = g_registry.GetCC();
   formula_type ftype = var->GetFormulaType();
   const Formula* formula = var->GetFormula();
+  bool written = false; //Only what is written needs its references.
   if (!formula->IsEmpty()) {
     ASTNode* math = parseStringToASTNode(formula->ToSBMLString());
     if (ftype == formulaASSIGNMENT) {
@@ -3266,6 +3267,7 @@ void Module::SetAssignmentFor(Model* sbmlmod, const Variable* var, const map<con
         AssignmentRule* ar = sbmlmod->createAssignmentRule();
         ar->setVariable(var->GetNameDelimitedBy(cc));
         ar->setMath(math);
+        written = true;
       }
     }
     else if (!formula->IsDouble()) {
@@ -3285,9 +3287,10 @@ void Module::SetAssignmentFor(Model* sbmlmod, const Variable* var, const map<con
         InitialAssignment* ia = sbmlmod->createInitialAssignment();
         ia->setSymbol(var->GetNameDelimitedBy(cc));
         ia->setMath(math);
+        written = true;
       }
     }
-    if (comp) {
+    if (comp && written) {
       formula->AddReferencedVariablesTo(referencedVars);
     }
     delete math;
