@@ -803,6 +803,26 @@ TEST(AntimonyErrors, rulesOfOneLevelOnly)
 
 // Models with character references in their notes are checked in another way.  They must give the same messages
 // as others, and must not change how the models after them are checked.
+//What a file may use must not depend on the files before it.
+TEST(AntimonyErrors, distribFunctionsWithoutThePackage)
+{
+  const string body = "<model id=\"m\"><listOfParameters><parameter id=\"p\" constant=\"false\"/></listOfParameters><listOfRules><assignmentRule variable=\"p\">"
+    "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><apply><csymbol encoding=\"text\" definitionURL=\"http://www.sbml.org/sbml/symbols/distrib/laplace\"> laplace </csymbol>"
+    "<cn> 1 </cn></apply></math></assignmentRule></listOfRules></model></sbml>";
+  const string without = "<sbml xmlns=\"http://www.sbml.org/sbml/level2/version4\" level=\"2\" version=\"4\">" + body;
+  const string with = "<sbml xmlns=\"http://www.sbml.org/sbml/level3/version1/core\" xmlns:distrib=\"http://www.sbml.org/sbml/level3/version1/distrib/version1\" level=\"3\" version=\"1\" distrib:required=\"true\">" + body;
+  clearPreviousLoads();
+  EXPECT_EQ(loadSBMLString(without.c_str()), -1);
+  const string error = getLastError();
+  EXPECT_NE(error.find("definitionURL"), string::npos) << error;
+  clearPreviousLoads();
+  EXPECT_NE(loadSBMLString(with.c_str()), -1) << getLastError();
+  clearPreviousLoads();
+  EXPECT_EQ(loadSBMLString(without.c_str()), -1);
+  EXPECT_EQ(error, getLastError());
+  freeAll();
+}
+
 TEST(AntimonyErrors, characterReferencesInNotes)
 {
   const string model = "J0: B -> n k1;; J1: S2 -> ;; geneProduct g2; k1 has 3. litre^-1;";

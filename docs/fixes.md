@@ -26,6 +26,6 @@ The numbers in brackets are reports of users in the original project.
 - Texts that Antimony wrote but could not read: `--1`, units with a multiplier such as `1e+06e-18`, and notes that quote an SBML file.
 - Other valid models that were rejected: flux bounds such as `J0 < 1e6`, formulas with infinity or "not a number" in SBML, files with old Mac line ends, and SBML with functions called within each other many times.
 - Crashes, also found while testing: bare numbers together with a layout, constraints that are not flux bounds, replaced uncertainties, deleted reactions in submodels of submodels, submodels in a file that has a prefix for SBML itself (`<sbml:model>`), and SBML with the wrong namespace. Some layouts never finished loading.
-- The same model always gets the same automatic layout.
+- The same model always gets the same automatic layout, and the same result whatever was loaded before it.
 
 Not done: the editor QTAntimony has no tab for Matlab ([26](https://github.com/sys-bio/antimony/issues/26)) or CellML.

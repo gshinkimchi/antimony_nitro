@@ -15,6 +15,7 @@
 #include "stringx.h"
 #include "variable.h"
 #include <sbml/conversion/SBMLConverterRegistry.h>
+#include <sbml/math/DefinitionURLRegistry.h>
 
 extern int antimony_yylloc_first_line;
 extern int antimony_yylloc_last_line;
@@ -75,6 +76,8 @@ void Registry::ClearModules()
 {
   m_isClear = false; //Every load by the C++ code starts here.
   m_parsedNothing = false;
+  //libSBML never forgets the functions of a package (such as 'distrib') that it has seen, and would then accept them in files without that package.
+  DefinitionURLRegistry::clearDefinitions();
   while (!SwitchToPreviousFile()) {}
   if (input) {
     //input->close(); //LS DEBUG

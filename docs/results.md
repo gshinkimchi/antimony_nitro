@@ -80,9 +80,9 @@ Yes, for everything that was tested, except for the errors of the original that 
 | Models | Number | Differences that are not a listed fix |
 |---|---:|---:|
 | Test files, examples and BioModels of this repository | about 2,800 | 0 |
-| SBML files of BioModels | 1,075 | 0 |
+| SBML files of BioModels | 1,072 of 1,075 | 0 |
 | SBML Test Suite, all versions of each case | about 33,000 | 0 |
-| Random models and random edits, both directions | about 240,000 | 0 |
+| Random models and random edits, both directions | about 339,000 | 0 |
 | The SBML files of BioModels and the Test Suite, with a prefix for SBML itself (`<sbml:model>`) | 2,767 | 0 |
 | Every SBO term, unit, type of number and kind of name, in every place (`benchmark/tables.py`) | about 52,000 | 0 |
 | Random sequences of calls: loads, errors, `revertTo`, `clearPreviousLoads`, settings and all other functions (`benchmark/sequences.py`) | 49,000 | 0 |
@@ -91,7 +91,13 @@ For `revertTo`, about 2,300 models were also compared with what the original giv
 
 Two things could not be compared. The original crashed on some inputs (in 1 or 2 of each 8,000 sequences, and for 117 of the files with a prefix, for example). And it starts automatic layouts at random positions, so its positions differ from run to run.
 
-The numbers are sums over several versions of this fork, not all for the current one. After the last change to the C++ code, these comparisons are being repeated.
+The first four rows were compared again on 2026-12-26, shortly before the last change to the code, which only concerns the functions of the `distrib` package. For the sequences, 8,000 were repeated. The other rows, and the numbers for the fast path below, are sums over several versions; the fast path itself has not changed since.
+
+In that last run, the original gave no answer for 877 of the 371,679 random files and files of the Test Suite, because it crashed or needed more than 4 seconds. These are not compared. The same is true for three very large models, BioModels 1062, 1063 and 1093.
+
+**The order must not matter.** About 342,000 of these files were loaded one after the other in the same process, and then again in reverse order. This found one more error, which the original has too: after a file with the `distrib` package, libSBML accepted the functions of that package in files without it. That is fixed. In the original, a few models give another result after certain other models than they do alone.
+
+One thing that both have in common: in a few models with submodels or drawings, `getAntimonyString` gives slightly more after `getSBMLString` was called, such as a unit definition that nothing uses (`unit submod1_mole = mole`), or one more warning. No values change.
 
 For another 1,538 models, the ways to load and save were compared too: files with other line ends, encodings or no final line end, and each of the settings.
 
