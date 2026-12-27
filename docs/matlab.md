@@ -32,17 +32,19 @@ If a symbol has no value, there is a warning, and its value in Matlab is `NaN`.
 
 It was not run in Matlab itself.
 
-| Models, in Octave | Number | Equations the same | And simulated to the same end | Refused | Cannot be compared | Different |
+| Files, in Octave | Number | Equations the same | And simulated to the same end | Refused | Cannot be compared | Different |
 |---|---:|---:|---:|---:|---:|---:|
-| SBML Test Suite | 1,823 | 1,131 | 1,128 | 648 | 44 | 0 |
-| BioModels up to 3 MB | 702 | 581 | 575 | 116 | 3 | 2 |
+| SBML Test Suite | 1,823 | 1,141 | 1,138 | 648 | 34 | 0 |
+| BioModels, up to 3 MB | 1,177 | 964 | 942 | 206 | 5 | 2 |
 
-These models have the same equations, but not the same end:
+Some BioModels have several files, and each one counts. These files have the same equations, but not the same end:
 
-- Test Suite 01148 and BioModels 234, 288 and 451: the solver of Octave gives up, with each setting that was tried. libRoadRunner can simulate them.
+- Test Suite 01148 and 18 files of BioModels: the solver of Octave gives up. 14 of the 18 belong to one family of models. The others are BioModels 234, 288 and 451 and `vonDassow2000_1x4`. For 234, `odeset('RelTol', 1e-8, 'AbsTol', 1e-12, 'InitialStep', 1e-10)` helps. For 01148, 288 and 451, no setting that was tried does.
 - Test Suite 00196 and 00197: the rates jump. The function gives the exact result, and libRoadRunner does not.
-- BioModels 44 and 162: the results differ by less than 0.4%, which is the error of the solvers.
+- BioModels 44 and 162 and `Eftimie2017_2`: the results differ by less than 0.4%, which is the error of the solvers.
 - BioModels 206: libRoadRunner did not simulate it for this check.
+
+Here, "Cannot be compared" are files in which symbols have no value (37), and BioModels 255 and `Weis2014`, which need more than 100 seconds in Octave.
 
 | Models, with Python | Number | Same | Refused | Cannot be compared | Different |
 |---|---:|---:|---:|---:|---:|
