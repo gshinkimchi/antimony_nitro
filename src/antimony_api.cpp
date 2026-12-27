@@ -567,8 +567,7 @@ long ParseSBMLString(const char* model, const char* location, long handle)
     loc = location;
   }
   if (!loc.empty()) {
-    string locURI = "file:" + loc;
-    document->setLocationURI(locURI);
+    document->setLocationURI(getFileURI(loc));
   }
   long retval = CheckAndAddSBMLDoc(document);
   if (retval == -1) {

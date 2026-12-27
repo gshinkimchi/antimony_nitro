@@ -14,6 +14,12 @@
 #include "typex.h"
 #include <sbmlnetwork/libsbmlnetwork_render_helpers.h>
 #include <sbmlnetwork/features/colors/libsbmlnetwork_colors.h>
+#ifdef _WIN32
+#include <direct.h>
+#define getcwd _getcwd
+#else
+#include <unistd.h>
+#endif
 
 using namespace std;
 using namespace libsbml;
@@ -830,7 +836,18 @@ SBMLDocument* readDocumentFromString(const char* sbml)
 SBMLDocument* readDocumentFromFile(const char* filename)
 {
   ifstream file(filename, ios::binary);
-  return readDocument(readSBML, filename, string(istreambuf_iterator<char>(file), istreambuf_iterator<char>()));
+  SBMLDocument* doc = readDocument(readSBML, filename, string(istreambuf_iterator<char>(file), istreambuf_iterator<char>()));
+  doc->setLocationURI(getFileURI(filename));
+  return doc;
+}
+
+// libSBML finds the other files that a model refers to only if this path is absolute.
+string getFileURI(const string& filename)
+{
+  bool absolute = filename.empty() || filename[0] == '/' || filename[0] == '\\' || filename.find(':') != string::npos;
+  char folder[4096];
+  if (absolute || getcwd(folder, sizeof(folder)) == NULL) return "file:" + filename;
+  return "file:" + string(folder) + "/" + filename;
 }
 
 void removeSBOErrors(SBMLDocument* doc)

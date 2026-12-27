@@ -634,6 +634,7 @@ jobs:
           echo "Simulated with the same end: $(grep -c ' END$' matlab-suite.txt)"
           grep 'NO END\| END [0-9]' matlab-suite.txt || true
           if grep ' WRONG' matlab-suite.txt; then exit 1; fi
+          [ $(grep -c ' END$' matlab-suite.txt) -gt 1100 ] # Else, Octave did not simulate them.
           exit $status
 
       - name: BioModels
@@ -641,8 +642,8 @@ jobs:
         run: |
           python src/bindings/python/biomodels_roundtrip/fetch_biomodels.py --dest biomodels
           # Some rates are zero but for the rounding, which depends on the order of the terms.  So a difference is no error here.
-          find biomodels -name 'BIOMD*.xml' -size -3M | sort | \
-            OMP_NUM_THREADS=1 xargs -P 4 -n 10 python benchmark/matlab.py > matlab-biomodels.txt || true
+          find biomodels/final -name '*.xml' -size -3000k -print0 | xargs -0 grep -lZ '<sbml\|:sbml' | sort -z | \
+            OMP_NUM_THREADS=1 xargs -0 -P 4 -n 10 python benchmark/matlab.py > matlab-biomodels.txt || true
           cut -d ' ' -f 2 matlab-biomodels.txt | sort | uniq -c
           echo "Simulated with the same end: $(grep -c ' END$' matlab-biomodels.txt)"
           grep 'NO END\| END [0-9]' matlab-biomodels.txt || true

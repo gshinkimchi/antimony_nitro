@@ -28,6 +28,7 @@ The numbers in brackets are reports of users in the original project.
 - Texts that Antimony wrote but could not read: `--1`, units with a multiplier such as `1e+06e-18`, and notes that quote an SBML file.
 - Other valid models that were rejected: flux bounds such as `J0 < 1e6`, formulas with infinity or "not a number" in SBML, files with old Mac line ends, and SBML with functions called within each other many times.
 - Models that use a value of a submodel in a formula, such as `y := A.x`, were rejected. Only the rates of reactions could do that. A reaction that used a value four levels down (`A.B.C.x`) crashed. If a model replaced something four levels down, nested SBML named the wrong element.
+- An SBML model that uses models from other files could not be loaded with a relative path that has a folder, such as `models/main.xml`.
 - Crashes, also found while testing: bare numbers together with a layout, constraints that are not flux bounds, replaced uncertainties, deleted reactions in submodels of submodels, submodels in a file that has a prefix for SBML itself (`<sbml:model>`), and SBML with the wrong namespace. Some layouts never finished loading, and neither did two damaged SBML files. Those two are an error now.
 - The same model always gets the same automatic layout, and the same result whatever was loaded before it.
 

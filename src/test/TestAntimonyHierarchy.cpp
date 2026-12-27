@@ -11,8 +11,15 @@
 #include <sbml/conversion/SBMLConverterRegistry.h>
 #include <sbml/packages/comp/common/CompExtensionTypes.h>
 
+#include <cstdio>
+#include <fstream>
 #include <string>
 #include "gtest/gtest.h"
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <sys/stat.h>
+#endif
 
 using namespace std;
 using namespace libsbml;
@@ -442,5 +449,35 @@ TEST(AntimonyHierarchy, uses_values_of_submodels)
   clearPreviousLoads();
   EXPECT_NE(loadAntimonyString("model sub(p)\n  p = q + 6; p' = 8*q; q = 6\nend\nmodel *top()\n  A: sub(z);\nend\n"), -1);
   EXPECT_EQ(string(getCompSBMLString(NULL)).find("A_q"), string::npos) << getCompSBMLString(NULL);
+  freeAll();
+}
+
+TEST(AntimonyHierarchy, relative_file_with_an_external_model)
+{
+  const string start = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sbml xmlns=\"http://www.sbml.org/sbml/level3/version1/core\" "
+    "xmlns:comp=\"http://www.sbml.org/sbml/level3/version1/comp/version1\" level=\"3\" version=\"1\" comp:required=\"true\">\n";
+  const string outer = start + "<model id=\"outer\"><comp:listOfSubmodels><comp:submodel comp:id=\"A\" comp:modelRef=\"ext\"/></comp:listOfSubmodels></model>\n"
+    "<comp:listOfExternalModelDefinitions><comp:externalModelDefinition comp:id=\"ext\" comp:source=\"test_external_inner.xml\" comp:modelRef=\"inner\"/>"
+    "</comp:listOfExternalModelDefinitions></sbml>";
+#ifdef _WIN32
+  _mkdir("test_external");
+#else
+  mkdir("test_external", 0777);
+#endif
+  ofstream("test_external/test_external_inner.xml") << start << "<model id=\"inner\"><listOfParameters><parameter id=\"kin\" value=\"3\" constant=\"true\"/></listOfParameters></model></sbml>";
+  ofstream("test_external/outer.xml") << outer;
+  for (const char* name : { "test_external/outer.xml", "./test_external/outer.xml" }) {
+    clearPreviousLoads();
+    EXPECT_NE(loadSBMLFile(name), -1) << getLastError();
+    EXPECT_NE(string(getSBMLString(NULL)).find("_kin\""), string::npos) << getSBMLString(NULL);
+    clearPreviousLoads();
+    EXPECT_NE(loadFile(name), -1) << getLastError();
+    clearPreviousLoads();
+    EXPECT_NE(loadSBMLStringWithLocation(outer.c_str(), name), -1) << getLastError();
+  }
+  clearPreviousLoads();
+  EXPECT_EQ(loadSBMLString(outer.c_str()), -1);
+  remove("test_external/test_external_inner.xml");
+  remove("test_external/outer.xml");
   freeAll();
 }

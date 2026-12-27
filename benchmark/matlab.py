@@ -114,5 +114,5 @@ if __name__ == '__main__':
         except Exception as e: result = f'SKIPPED {type(e).__name__} {e}'.replace('\n', ' ')[:200]
         signal.alarm(0)
         failed |= result.startswith('WRONG')
-        print(os.path.basename(path), result, flush=True)
+        print(os.path.basename(path).replace(' ', '_'), result, flush=True)
     sys.exit(failed)
