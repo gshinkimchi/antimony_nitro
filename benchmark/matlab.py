@@ -32,7 +32,7 @@ try
   [t, values, names] = whole([0 %g]);
   if t(end) == %g, show('E', values(end, :)); end
 catch e
-  disp(e.message);
+  printf('X %%s\\n', e.message);
 end
 '''
 
@@ -54,7 +54,8 @@ def run_octave(matlab, points):
         out = subprocess.run(['octave-cli', '--no-gui', '-qf', os.path.join(path, 'driver.m')], capture_output=True, text=True, timeout=100)
     if out.returncode: raise AssertionError('Octave: ' + out.stderr.strip()[-300:])
     rows = [(line[0], [float(v) for v in line[2:].split()]) for line in out.stdout.splitlines() if re.match('[SRVE]( |$)', line)]
-    return [[values for kind, values in rows if kind == k] for k in 'SRVE']
+    problem = re.search('^X .*', out.stdout, re.M)
+    return [[values for kind, values in rows if kind == k] for k in 'SRVE'] + [problem[0][2:] if problem else 'stopped early']
 
 
 def check(path, run=run_octave):
@@ -78,7 +79,7 @@ def check(path, run=run_octave):
         values = {n: original.value(n) for n in set(columns + states) if original.has(n)}
         points.append([float(time)] + ([values.get(n, float(time)) for n in states] or [0.]))
         expected.append((values, rates))
-    starts, all_rates, all_values, end = run(matlab, points)
+    starts, all_rates, all_values, end, problem = run(matlab, points)
 
     wrong, count = [], 0
     def compare(where, name, x, y, scale=0):
@@ -93,11 +94,11 @@ def check(path, run=run_octave):
             if name in values: compare(time, name, values[name], y)
         for name, y in zip(states, dys):
             if name in rates: compare(time, name + "'", rates[name], y, scale)
-    note = ''
+    note = '' if end else f' NO END: {problem}'
     if end and TIMES.index(END) < len(points):
         values = expected[TIMES.index(END)][0]
         scale = max([0] + [abs(v) for v in values.values() if v == v])
-        far = [(n, values[n], y) for n, y in zip(columns, end[0]) if n in values and not abs(values[n] - y) <= 1e-4 * max(abs(y), abs(values[n])) + 1e-6 * scale and values[n] == values[n]]
+        far = [(n, values[n], y) for n, y in zip(columns, end[0]) if n in values and values[n] != y and not abs(values[n] - y) <= 1e-4 * max(abs(y), abs(values[n])) + 1e-6 * scale and values[n] == values[n]]
         note = f' END {len(far)}: {far[:3]}' if far else ' END'
     return (f'WRONG {len(wrong)} of {count}: {wrong[:3]}' if wrong else f'OK {count}') + note
 

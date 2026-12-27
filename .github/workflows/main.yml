@@ -609,8 +609,11 @@ jobs:
 
       - name: Install Octave, libRoadRunner and Antimony
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends octave
+          # Ubuntu's own Octave has no ode15s.
+          curl -fLs https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj -C $HOME bin/micromamba
+          $HOME/bin/micromamba create -q -y -p $HOME/octave -c conda-forge octave
+          echo "PATH=$PATH:$HOME/octave/bin" >> $GITHUB_ENV
+          echo "OCTAVE_HOME=$HOME/octave" >> $GITHUB_ENV
           python -m pip install 'libroadrunner!=2.12.0' python-libsbml
           python -m pip install --no-deps $(find wheel -name '*.whl')
 
@@ -628,6 +631,8 @@ jobs:
           status=0
           OMP_NUM_THREADS=1 xargs -P 4 -n 25 python benchmark/matlab.py < suite.txt > matlab-suite.txt || status=$?
           cut -d ' ' -f 2 matlab-suite.txt | sort | uniq -c
+          echo "Simulated with the same end: $(grep -c ' END$' matlab-suite.txt)"
+          grep 'NO END\| END [0-9]' matlab-suite.txt || true
           if grep ' WRONG' matlab-suite.txt; then exit 1; fi
           exit $status
 
@@ -639,7 +644,9 @@ jobs:
           find biomodels -name 'BIOMD*.xml' -size -3M | sort | \
             OMP_NUM_THREADS=1 xargs -P 4 -n 10 python benchmark/matlab.py > matlab-biomodels.txt || true
           cut -d ' ' -f 2 matlab-biomodels.txt | sort | uniq -c
-          grep ' WRONG\| END [0-9]' matlab-biomodels.txt || true
+          echo "Simulated with the same end: $(grep -c ' END$' matlab-biomodels.txt)"
+          grep 'NO END\| END [0-9]' matlab-biomodels.txt || true
+          grep ' WRONG' matlab-biomodels.txt || true
 
       - name: Upload the results
         if: always()

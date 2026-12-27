@@ -281,6 +281,8 @@ string Writer::Write(const string& cellml)
   ret += "  if nargin < 1, tspan = [0 10]; end\n";
   ret += "  if nargin < 2, options = odeset('RelTol', 1e-8, 'AbsTol', 1e-12); end\n";
   ret += "  if tspan(1) ~= 0, error('The model starts at time 0.'); end\n";
+  //Matlab finds the first slope itself, but Octave starts from the one in the options, which would be zero.
+  ret += "  options = odeset(options, 'InitialSlope', equations(0, start_values()));\n";
   ret += "  names = {";
   for (size_t i=0; i<ids.size(); i++) ret += (i == 0 ? "'" : ", '") + ids[i] + "'";
   ret += "};\n";

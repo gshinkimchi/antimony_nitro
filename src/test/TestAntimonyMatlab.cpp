@@ -41,6 +41,7 @@ TEST(AntimonyMatlab, writes_a_model)
     "  if nargin < 1, tspan = [0 10]; end\n"
     "  if nargin < 2, options = odeset('RelTol', 1e-8, 'AbsTol', 1e-12); end\n"
     "  if tspan(1) ~= 0, error('The model starts at time 0.'); end\n"
+    "  options = odeset(options, 'InitialSlope', equations(0, start_values()));\n"
     "  names = {'default_compartment', 'A', 'B', 'k', 'y', '_J0'};\n"
     "  [time, states] = ode15s(@equations, tspan, start_values(), options);\n"
     "  values = zeros(numel(time), 6);\n"
