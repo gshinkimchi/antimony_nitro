@@ -103,7 +103,7 @@ TEST(AntimonyCellML, warns_about_what_is_lost)
   clearPreviousLoads();
   loadString("x := 2*c");
   EXPECT_TRUE(getCellMLString(NULL) != NULL);
-  EXPECT_TRUE(contains(getWarnings(), "The CellML model is incomplete, because these have no value:  'c'."));
+  EXPECT_TRUE(contains(getWarnings(), "The model is incomplete, because these have no value:  'c'."));
   freeAll();
 }
 

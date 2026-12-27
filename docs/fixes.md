@@ -5,6 +5,8 @@ The output is the same as that of Antimony 3.3.0, byte for byte, except for the 
 The numbers in brackets are reports of users in the original project.
 
 - [CellML](cellml.md) can be read and written, without another library ([86](https://github.com/sys-bio/antimony/issues/86)).
+- Models can be written as [Matlab functions](matlab.md) ([26](https://github.com/sys-bio/antimony/issues/26)).
+- The editor QTAntimony has a tab for CellML and one for Matlab. The menu *View* shows and hides them.
 - Problems that users reported: slow layouts ([191](https://github.com/sys-bio/antimony/issues/191)), `uncertParameter` without a value ([190](https://github.com/sys-bio/antimony/issues/190)), `const` with a rule ([189](https://github.com/sys-bio/antimony/issues/189)), expressions over several lines ([188](https://github.com/sys-bio/antimony/issues/188)), arrowhead styles ([121](https://github.com/sys-bio/antimony/issues/121)) and replaced stoichiometries ([63](https://github.com/sys-bio/antimony/issues/63)).
 - Wrong results, found while testing:
   - Formulas from SBML lost parentheses, and then had another value: `(-1)^2` became `-1^2`, which is -1, and `(a^b)^c` became `a^b^c`, which is `a^(b^c)`.
@@ -25,7 +27,10 @@ The numbers in brackets are reports of users in the original project.
 - Fractions of whole numbers: libSBML reads `(1/2)` as one number. So `exp(1/2)` and `f(1/2)` were rejected, and an SBML model could even lose the equation that had such a fraction.
 - Texts that Antimony wrote but could not read: `--1`, units with a multiplier such as `1e+06e-18`, and notes that quote an SBML file.
 - Other valid models that were rejected: flux bounds such as `J0 < 1e6`, formulas with infinity or "not a number" in SBML, files with old Mac line ends, and SBML with functions called within each other many times.
-- Crashes, also found while testing: bare numbers together with a layout, constraints that are not flux bounds, replaced uncertainties, deleted reactions in submodels of submodels, submodels in a file that has a prefix for SBML itself (`<sbml:model>`), and SBML with the wrong namespace. Some layouts never finished loading.
+- Models that use a value of a submodel in a formula, such as `y := A.x`, were rejected. Only the rates of reactions could do that. A reaction that used a value four levels down (`A.B.C.x`) crashed.
+- Crashes, also found while testing: bare numbers together with a layout, constraints that are not flux bounds, replaced uncertainties, deleted reactions in submodels of submodels, submodels in a file that has a prefix for SBML itself (`<sbml:model>`), and SBML with the wrong namespace. Some layouts never finished loading, and neither did two damaged SBML files. Those two are an error now.
 - The same model always gets the same automatic layout, and the same result whatever was loaded before it.
 
-Not done: the editor QTAntimony has no tab for Matlab ([26](https://github.com/sys-bio/antimony/issues/26)) or CellML.
+## Still the same as in the original
+
+**Nested SBML loses changes to submodels.** `getCompSBMLString` and `writeCompSBMLFile` keep the submodels apart. If a model changes a value of a submodel (`A.k = 7`), or connects two submodels (`A.x is B.x`), their output does not have that change, and there is no warning. `getSBMLString` and `writeSBMLFile` are right. To keep the change in nested SBML, connect the value to one of the model itself: `k2 = 7; A.k is k2`.

@@ -61,6 +61,7 @@ Comparing with the original cannot find an error that the original has, too. The
 PYTHONPATH=PKG python formulas.py COUNT SEED     # random formulas, from SBML to Antimony and back
 PYTHONPATH=PKG python simulate.py MODEL...       # from SBML to Antimony and back, simulated with libroadrunner
 PYTHONPATH=PKG python cellml.py MODEL...         # to CellML and back, simulated with libroadrunner
+PYTHONPATH=PKG python matlab.py MODEL...         # to Matlab, run with Octave, compared with libroadrunner
 ```
 
 Two builds, or a build and the official package, can also be compared without keeping their output. These scripts print a hash of everything that is returned for each model:

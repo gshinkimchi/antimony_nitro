@@ -58,6 +58,7 @@ public:
   bool ClearReferencesTo(Variable* deletedvar, std::set<std::pair<std::vector<std::string>, deletion_type> >* ret);
 
   size_t GetNumAssignments() const {return m_varresults.size();};
+  void AddReferencedVariablesTo(std::set<std::pair<std::string, const Variable*> >& referencedVars) const;
   std::string GetNthAssignmentVariableName(size_t n, std::string cc) const;
   Variable* GetNthAssignmentVariable(size_t n) const;
   std::string GetNthAssignmentFormulaString(size_t n, std::string cc, bool SBML) const;

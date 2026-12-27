@@ -15,6 +15,7 @@ The words module, interface, depth, seam and locality are used as in Matt Pocock
 | Model | `module.cpp`, `variable.cpp`, `formula.cpp`, `reactantlist.cpp` | The model in memory |
 | SBML | `module-sbml.cpp`, `sbmlx.cpp` | Converts the model to and from libSBML objects |
 | CellML (new) | `cellml.{h,cpp}` | Translates between CellML and SBML text |
+| Matlab (new) | `matlab.{h,cpp}` | Writes CellML text as a Matlab function |
 | Layout | `layoutWrapper.cpp`, `autolayout/` | Diagram settings and automatic node placement |
 
 Loading Antimony used to work like this:
@@ -33,7 +34,7 @@ Nearly all the time went into steps 2 to 4, and very little into parsing.
 - **Lay out only when exporting.** Validation doesn't depend on where nodes are, so loading skips the automatic layout.
 - **Fast layout behind the same interface.** `autolayout/` replaces three SBMLNetwork files at link time. No caller changed. This is a real seam: two implementations satisfy it.
 - **One function to validate.** `checkConsistencyExceptUnits` holds the workaround for libSBML's slow text-glyph rule. It has several callers and one place to fix.
-- **CellML as a module of its own.** The remains of the old CellML code were spread over `Module`, `Variable`, `Formula` and `Registry`, behind `#ifndef`. Now `cellml.h` has three functions that take and return text, and no other part knows about CellML.
+- **CellML as a module of its own.** The remains of the old CellML code were spread over `Module`, `Variable`, `Formula` and `Registry`, behind `#ifndef`. Now `cellml.h` has three functions that take and return text, and no other part knows about CellML. Matlab has one function of the same kind, which starts from the CellML text. There, species and reactions are equations already, so it is short.
 - **Lookups by hash.** Symbols are indexed while SBML is being created, and layout nodes by id.
 
 ## The Rust fast path

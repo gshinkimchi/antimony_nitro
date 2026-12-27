@@ -371,7 +371,7 @@ jobs:
         run: |
           cd ${RUNNER_WORKSPACE}/build-antimony
           chunk_size=20
-          total=$(ctest -N -LE julia -C ${{ matrix.platform.build_type }} | grep "Total Tests:" | awk '{print $NF}')
+          total=$(ctest -N -LE 'julia|gui' -C ${{ matrix.platform.build_type }} | grep "Total Tests:" | awk '{print $NF}')
           echo "Running $total tests under valgrind, $chunk_size at a time"
           overall_exit=0
           start=1
@@ -382,7 +382,7 @@ jobs:
             fi
 
             echo "::group::Running tests $start-$end of $total under valgrind"
-            ctest -T memcheck -LE julia -C ${{ matrix.platform.build_type }} -I ${start},${end} --output-on-failure || overall_exit=1
+            ctest -T memcheck -LE 'julia|gui' -C ${{ matrix.platform.build_type }} -I ${start},${end} --output-on-failure || overall_exit=1
             echo "::endgroup::"
 
             found_any=0
@@ -584,6 +584,68 @@ jobs:
         with:
           name: biomodels-roundtrip-results
           path: ${{ runner.workspace }}/biomodels-roundtrip-results.xml
+
+  # Runs the Matlab functions that Antimony writes with Octave, and compares the numbers with
+  # those of libRoadRunner.
+  test_matlab:
+    name: Test the Matlab output with Octave
+    needs: build_on_OSs
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@main
+
+      - uses: actions/setup-python@main
+        with:
+          python-version: '3.12'
+
+      - name: Download the Python wheel
+        uses: actions/download-artifact@main
+        with:
+          pattern: antimony-*manylinux*.whl
+          path: wheel
+          merge-multiple: true
+
+      - name: Install Octave, libRoadRunner and Antimony
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends octave
+          python -m pip install 'libroadrunner!=2.12.0' python-libsbml
+          python -m pip install --no-deps $(find wheel -name '*.whl')
+
+      - name: SBML Test Suite
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl -fL "$(gh api repos/sbmlteam/sbml-test-suite/releases/latest \
+            --jq '.assets[] | select(.name | startswith("semantic_tests")) | .browser_download_url')" -o suite.zip
+          python -m zipfile -e suite.zip suite
+          # The newest version of each case.
+          for case in $(find suite -name '*-settings.txt' | sort); do
+            ls "${case%-settings.txt}"-sbml-l?v?.xml | tail -n 1
+          done > suite.txt
+          status=0
+          OMP_NUM_THREADS=1 xargs -P 4 -n 25 python benchmark/matlab.py < suite.txt > matlab-suite.txt || status=$?
+          cut -d ' ' -f 2 matlab-suite.txt | sort | uniq -c
+          if grep ' WRONG' matlab-suite.txt; then exit 1; fi
+          exit $status
+
+      - name: BioModels
+        if: always()
+        run: |
+          python src/bindings/python/biomodels_roundtrip/fetch_biomodels.py --dest biomodels
+          # Some rates are zero but for the rounding, which depends on the order of the terms.  So a difference is no error here.
+          find biomodels -name 'BIOMD*.xml' -size -3M | sort | \
+            OMP_NUM_THREADS=1 xargs -P 4 -n 10 python benchmark/matlab.py > matlab-biomodels.txt || true
+          cut -d ' ' -f 2 matlab-biomodels.txt | sort | uniq -c
+          grep ' WRONG\| END [0-9]' matlab-biomodels.txt || true
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@main
+        with:
+          name: matlab-results
+          path: matlab-*.txt
 
   # Tests the Julia packages from the uploaded artifacts, rather than the build tree, on
   # runners other than the ones that built them. The manylinux package is tested on ubuntu

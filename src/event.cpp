@@ -235,6 +235,18 @@ bool AntimonyEvent::ClearReferencesTo(Variable* deletedvar, set<pair<vector<stri
   return false; //Didn't have to delete ourselves.
 }
 
+void AntimonyEvent::AddReferencedVariablesTo(set<pair<string, const Variable*> >& referencedVars) const
+{
+  m_trigger.AddReferencedVariablesTo(referencedVars);
+  m_delay.AddReferencedVariablesTo(referencedVars);
+  m_priority.AddReferencedVariablesTo(referencedVars);
+  for (size_t asnt=0; asnt<m_formresults.size(); asnt++) {
+    m_formresults[asnt].AddReferencedVariablesTo(referencedVars);
+    const Variable* var = g_registry.GetModule(m_module)->GetVariable(m_varresults[asnt]);
+    referencedVars.insert(make_pair(var->GetNameDelimitedBy(g_registry.GetCC()), var));
+  }
+}
+
 string AntimonyEvent::GetNthAssignmentVariableName(size_t n, string cc) const
 {
   if (n >= m_varresults.size()) {

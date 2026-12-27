@@ -402,3 +402,41 @@ TEST(AntimonyHierarchy, test_prefix_for_sbml)
   EXPECT_EQ(loadSBMLString(unreadable.c_str()), -1);
   freeAll();
 }
+
+//Everything with a formula can use the values of a submodel, at any depth.
+TEST(AntimonyHierarchy, uses_values_of_submodels)
+{
+  const string small = "model small()\n  species S1 in C; compartment C = 2; S1 = 3; x = 1; x' = -x; k = 4; J: S1 -> ; k*S1\nend\n";
+  const string models[] = {
+    "A: small(); y := A.x*2",
+    "A: small(); y = A.k",
+    "A: small(); y = 1; y' = A.x",
+    "A: small(); species S; S := A.S1",
+    "A: small(); compartment D; D = A.C*2",
+    "A: small(); y := A.J",
+    "A: small(); var y; 0 = y + A.x - 3",
+    "A: small(); y = 1; E: at A.k after (A.x < 0.5), priority = A.C: y = A.S1",
+    "A: small(); E: at (A.x < 0.5): A.x = A.x + 1",
+    "A: small(); A.x is z; y := A.x",
+    "A: small(); B: small(); A.x is B.x; y := A.x",
+    "A: small(); species y; J: -> y; A.k",
+    "model mid()\n  B: small()\nend\nA: mid(); y := A.B.x",
+    "model mid()\n  B: small()\nend\nmodel up()\n  M: mid()\nend\nA: up(); species y; J: -> y; A.M.B.x",
+  };
+  for (const string& model : models) {
+    clearPreviousLoads();
+    EXPECT_NE(loadAntimonyString((small + model).c_str()), -1) << model << endl << getLastError();
+    const string nested = getCompSBMLString(NULL);
+    EXPECT_NE(loadSBMLString(nested.c_str()), -1) << model << endl << getLastError();
+  }
+  //The reference goes through all submodels.
+  clearPreviousLoads();
+  EXPECT_NE(loadAntimonyString((small + models[13]).c_str()), -1);
+  const string nested = getCompSBMLString(NULL);
+  const size_t m = nested.find("<comp:replacedBy comp:idRef=\"M\" comp:submodelRef=\"A\">");
+  ASSERT_NE(m, string::npos) << nested;
+  const size_t b = nested.find("<comp:sBaseRef comp:idRef=\"B\">", m);
+  ASSERT_NE(b, string::npos) << nested;
+  EXPECT_NE(nested.find("<comp:sBaseRef comp:idRef=\"x\"/>", b), string::npos) << nested;
+  freeAll();
+}

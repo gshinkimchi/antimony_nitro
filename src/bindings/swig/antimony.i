@@ -57,6 +57,7 @@ public class"
 %newobject getSBMLWarnings;
 
 %newobject getCellMLString;
+%newobject getMatlabString;
 
 %newobject getAntimonyString;
 %newobject getLastError;

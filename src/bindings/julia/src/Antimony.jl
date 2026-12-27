@@ -285,6 +285,22 @@ function getCellMLString(moduleName::AbstractString)
 end
 
 """
+    writeMatlabFile(filename::AbstractString, moduleName::AbstractString)
+Writes out a file with a Matlab function that simulates the model.
+"""
+function writeMatlabFile(filename::AbstractString, moduleName::AbstractString)
+    return _checked_write(ccall(_sym(:writeMatlabFile), Cint, (Cstring, Cstring), filename, moduleName))
+end
+
+"""
+    getMatlabString(moduleName::AbstractString)
+Returns the same output as writeMatlabFile, but as a string instead of to a file.
+"""
+function getMatlabString(moduleName::AbstractString)
+    return _checked_str(ccall(_sym(:getMatlabString), Ptr{UInt8}, (Cstring,), moduleName))
+end
+
+"""
     printAllDataFor(moduleName::AbstractString)
 An example function that prints to stdout all the information in the given module.
 """

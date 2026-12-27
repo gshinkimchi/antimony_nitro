@@ -14,7 +14,8 @@
 
 #include <sbml/SBMLTypes.h>
 #include <sbml/SBMLTransforms.h>
-#include <sbml/xml/XMLInputStream.h>
+
+#include "xmlhelpers.h"
 
 using namespace std;
 using namespace libsbml;
@@ -73,60 +74,6 @@ bool textToNumber(const string& text, double& number)
   istringstream in(text);
   in.imbue(locale::classic());
   return (in >> number) && in.peek() == EOF;
-}
-
-string trimmed(const string& text)
-{
-  const char* const space = " \t\r\n";
-  size_t from = text.find_first_not_of(space);
-  return from == string::npos ? "" : text.substr(from, text.find_last_not_of(space) - from + 1);
-}
-
-string attribute(const XMLNode& node, const string& name)
-{
-  for (int a=0; a<node.getAttributesLength(); a++) {
-    if (node.getAttrName(a) == name) return trimmed(node.getAttrValue(a));
-  }
-  return "";
-}
-
-//All of the text directly inside of an element.
-string textOf(const XMLNode& node)
-{
-  string text;
-  for (unsigned int c=0; c<node.getNumChildren(); c++) {
-    if (node.getChild(c).isText()) text += node.getChild(c).getCharacters();
-  }
-  return trimmed(text);
-}
-
-vector<const XMLNode*> elementsOf(const XMLNode& node)
-{
-  vector<const XMLNode*> ret;
-  for (unsigned int c=0; c<node.getNumChildren(); c++) {
-    if (!node.getChild(c).isText()) ret.push_back(&node.getChild(c));
-  }
-  return ret;
-}
-
-unique_ptr<XMLNode> parseXML(const string& text)
-{
-  XMLErrorLog log;
-  XMLInputStream stream(text.c_str(), false, "", &log);
-  unique_ptr<XMLNode> root(new XMLNode(stream));
-  if (stream.isError() || log.getNumErrors() > 0 || root->getName().empty()) {
-    throw Error("The text is not valid XML." + (log.getNumErrors() > 0 ? "  " + trimmed(log.getError(0)->getMessage()) : string()));
-  }
-  return root;
-}
-
-string uniqueName(const string& wanted, set<string>& used)
-{
-  string name = wanted;
-  for (int n=1; !used.insert(name).second; n++) {
-    name = wanted + "_" + to_string(n);
-  }
-  return name;
 }
 
 Ast number(double value)
@@ -698,6 +645,7 @@ string Writer::Write()
   //So with algebraic rules, those that keep their value must have an equation instead.
   const bool useEquations = !m_solved.empty();
   vector<Symbol> undefined;
+  string incomplete, unused;
   for (size_t s=0; s<m_symbols.size(); s++) {
     const string id = m_symbols[s].id, units = m_symbols[s].units, ci = "<ci>" + id + "</ci>";
     map<string, Ast>::iterator start = m_starts.find(id);
@@ -721,6 +669,9 @@ string Writer::Write()
       continue;
     }
     WriteVariable(id, units, initial);
+    if (start == m_starts.end() && m_rates.count(id)) {
+      incomplete += (incomplete.empty() ? "'" : ", '") + id + "'";
+    }
     if (m_rules.count(id)) {
       WriteEquation(ci, m_rules[id]);
     }
@@ -733,7 +684,6 @@ string Writer::Write()
       WriteEquation(Number("0", "dimensionless"), Take(m_model.getRule(r)->getMath()));
     }
   }
-  string incomplete, unused;
   for (size_t u=0; u<undefined.size(); u++) {
     const string id = undefined[u].id;
     const bool used = m_equations.find("<ci>" + id + "</ci>") != string::npos;
@@ -741,7 +691,7 @@ string Writer::Write()
     string& names = used ? incomplete : unused;
     names += (names.empty() ? "'" : ", '") + id + "'";
   }
-  if (!incomplete.empty()) m_warnings.push_back("The CellML model is incomplete, because these have no value:  " + incomplete + ".");
+  if (!incomplete.empty()) m_warnings.push_back("The model is incomplete, because these have no value:  " + incomplete + ".");
   if (!unused.empty()) m_warnings.push_back("These were left out, because they have no value and nothing uses them:  " + unused + ".");
   if (m_rates.empty() && m_equations.find("<ci>" + m_time + "</ci>") != string::npos) {
     //CellML has no time without a differential equation.

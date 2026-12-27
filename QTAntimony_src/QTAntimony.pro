@@ -106,4 +106,5 @@ HEADERS += AntimonyTab.h \
     Tutorial.h \
     Settings.h \
     CopyMessageBox.h \
-    CellMLTab.h
+    CellMLTab.h \
+    MatlabTab.h

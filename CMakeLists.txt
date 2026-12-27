@@ -324,6 +324,7 @@ file(GLOB LIBANTIMONY_SOURCES
     ${ANTIMONY_SRC_DIR}libsbml_overrides/Polygon.cpp
     ${ANTIMONY_SRC_DIR}annotated.cpp
     ${ANTIMONY_SRC_DIR}cellml.cpp
+    ${ANTIMONY_SRC_DIR}matlab.cpp
     ${ANTIMONY_SRC_DIR}constraint.cpp
     ${ANTIMONY_SRC_DIR}dnastrand.cpp
     ${ANTIMONY_SRC_DIR}event.cpp
@@ -368,6 +369,8 @@ file(GLOB LIBANTIMONY_HEADERS
         ${ANTIMONY_API}
         ${ANTIMONY_SRC_DIR}antimony_api_cpp.h
         ${ANTIMONY_SRC_DIR}cellml.h
+        ${ANTIMONY_SRC_DIR}matlab.h
+        ${ANTIMONY_SRC_DIR}xmlhelpers.h
         ${ANTIMONY_SRC_DIR}constraint.h
         ${ANTIMONY_SRC_DIR}dnastrand.h
         ${ANTIMONY_SRC_DIR}enums.h
@@ -648,9 +651,18 @@ if (WITH_QTANTIMONY)
         INCLUDE_DIRECTORIES(${QTANTIMONY_DIALOG_DIR})
         INCLUDE_DIRECTORIES(${Qt5PrintSupport_INCLUDE_DIRS})
         add_executable(QTAntimony WIN32 MACOSX_BUNDLE ${QTANTIMONY_SOURCES} ${QTANTIMONY_MOC_SRCS} ${QTANTIMONY_FORMS_HEADERS} ${QTANTIMONY_HEADERS} ${QTANTIMONY_RESOURCES})
-        # The CellML tab is from before the library itself could translate CellML, and has not been tried since.
-        target_compile_definitions(QTAntimony PRIVATE NCELLML)
         target_link_libraries(QTAntimony Qt5::Widgets Qt5::PrintSupport ${LIBANTIMONY_LIBRARY}-static ${LIBANTIMONY_LIBS} )
+
+        # A test that uses the tabs of the editor without a screen.
+        if (WITH_GTEST)
+          set(QTANTIMONY_TEST_SOURCES ${QTANTIMONY_SOURCES})
+          list(FILTER QTANTIMONY_TEST_SOURCES EXCLUDE REGEX "/main.cpp$")
+          add_executable(test_tabs ${QTANTIMONY_SRC_DIR}TestTabs.cpp ${QTANTIMONY_TEST_SOURCES} ${QTANTIMONY_MOC_SRCS} ${QTANTIMONY_FORMS_HEADERS} ${QTANTIMONY_HEADERS})
+          target_compile_definitions(test_tabs PRIVATE ORG="antimony_nitro_test")
+          target_link_libraries(test_tabs Qt5::Widgets Qt5::PrintSupport ${LIBANTIMONY_LIBRARY}-static ${LIBANTIMONY_LIBS})
+          add_test(NAME test_tabs COMMAND test_tabs)
+          set_tests_properties(test_tabs PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 120 LABELS gui)
+        endif(WITH_GTEST)
         add_definitions(${QT_DEFINITIONS})
         set(MACOSX_BUNDLE_ICON_FILE ${QTANTIMONY_SRC_DIR}antimony.icns)
         install(TARGETS QTAntimony DESTINATION bin)

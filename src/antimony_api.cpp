@@ -19,6 +19,7 @@
 
 #include "antimony_api.h"
 #include "cellml.h"
+#include "matlab.h"
 #include "fastpath.h"
 #include "registry.h"
 #include "stringx.h"
@@ -626,15 +627,15 @@ LIB_EXTERN long loadCellMLString(const char* model)
   return LoadCellML(model, "", "string");
 }
 
-//Returns whether there was no error.
-static bool WriteCellML(const char* moduleName, string& cellml)
+//These return whether there was no error.
+static bool WriteCellML(const char* moduleName, string& cellml, const string& purpose = "as CellML")
 {
   const char* sbml = getSBMLString(moduleName);
   if (sbml == NULL) return false;
   string error;
   vector<string> warnings;
   if (!SBMLToCellML(sbml, cellml, warnings, error)) {
-    g_registry.SetError("Unable to write this model as CellML:  " + error);
+    g_registry.SetError("Unable to write this model " + purpose + ":  " + error);
     return false;
   }
   for (size_t w=0; w<warnings.size(); w++) {
@@ -643,12 +644,21 @@ static bool WriteCellML(const char* moduleName, string& cellml)
   return true;
 }
 
-LIB_EXTERN int writeCellMLFile(const char* filename, const char* moduleName)
+static bool WriteMatlab(const char* moduleName, string& matlab)
 {
-  string cellml;
-  if (!WriteCellML(moduleName, cellml)) return 0;
+  string cellml, error;
+  if (!WriteCellML(moduleName, cellml, "for Matlab, which goes by way of CellML")) return false;
+  if (!CellMLToMatlab(cellml, matlab, error)) {
+    g_registry.SetError("Unable to write this model for Matlab:  " + error);
+    return false;
+  }
+  return true;
+}
+
+static int WriteTextFile(const char* filename, const string& text)
+{
   ofstream file(filename, ios::binary);
-  file << cellml;
+  file << text;
   file.close();
   if (!file.good()) {
     g_registry.SetError("Unable to open file " + string(filename) + " for writing.");
@@ -657,10 +667,28 @@ LIB_EXTERN int writeCellMLFile(const char* filename, const char* moduleName)
   return 1;
 }
 
+LIB_EXTERN int writeCellMLFile(const char* filename, const char* moduleName)
+{
+  string cellml;
+  return WriteCellML(moduleName, cellml) ? WriteTextFile(filename, cellml) : 0;
+}
+
 LIB_EXTERN char* getCellMLString(const char* moduleName)
 {
   string cellml;
   return WriteCellML(moduleName, cellml) ? getCharStar(cellml.c_str()) : NULL;
+}
+
+LIB_EXTERN int writeMatlabFile(const char* filename, const char* moduleName)
+{
+  string matlab;
+  return WriteMatlab(moduleName, matlab) ? WriteTextFile(filename, matlab) : 0;
+}
+
+LIB_EXTERN char* getMatlabString(const char* moduleName)
+{
+  string matlab;
+  return WriteMatlab(moduleName, matlab) ? getCharStar(matlab.c_str()) : NULL;
 }
 
 LIB_EXTERN unsigned long getNumFiles()

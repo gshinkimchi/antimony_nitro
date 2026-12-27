@@ -20,7 +20,7 @@ end
 
 It says that substance `S1` changes into substance `S2`. The speed of this change is `k1*S1`. At the start, the value of `S1` is 10.
 
-The same model in SBML has more than 30 lines. antimony_nitro changes Antimony text into SBML, and SBML into Antimony text. It can also read and write [CellML](docs/cellml.md), a third format for models.
+The same model in SBML has more than 30 lines. antimony_nitro changes Antimony text into SBML, and SBML into Antimony text. It can also read and write [CellML](docs/cellml.md), a third format for models. And it can write a model as a [Matlab function](docs/matlab.md).
 
 ## How fast is it?
 
@@ -118,7 +118,7 @@ You can also use the library from C, C++ and [Julia](src/bindings/julia/README.m
 
 ## What is not there
 
-- The editor QtAntimony has no page for Matlab or CellML.
+- The program can write Matlab functions, but it cannot read them.
 - There is no package on PyPI, the usual source of Python packages.
 - CellML cannot contain all that SBML can contain. The page [CellML](docs/cellml.md) shows what the program does not accept.
 
@@ -138,6 +138,7 @@ The two parts are in one file, together with the libraries libSBML and SBMLNetwo
 | [Results](docs/results.md) | All measurements, and how we compared the output |
 | [Differences](docs/fixes.md) | All corrections |
 | [CellML](docs/cellml.md) | What the program reads and writes in CellML |
+| [Matlab](docs/matlab.md) | How to get a model as a Matlab function |
 | [Build](docs/building.md) | How to make the library from its source code |
 | [Architecture](docs/architecture.md) | How the code is organized |
 | [Fast part](fast/README.md) | The Rust code |

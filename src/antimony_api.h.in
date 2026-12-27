@@ -295,6 +295,21 @@ LIB_EXTERN int   writeCellMLFile(const char* filename, const char* moduleName);
  */
 LIB_EXTERN char* getCellMLString(const char* moduleName);
 
+/**
+ * Writes out a file with a Matlab function that simulates the model with 'ode15s'.  It needs no toolbox, and also works in Octave.  Returns one on success and zero on failure.
+ *
+ * The comment at the start of the file says how to call the function.  What a CellML file cannot express (see 'writeCellMLFile') cannot be translated to Matlab either, and the same is true of algebraic rules.  Units are left out.
+ *
+ *@see getMatlabString
+ */
+LIB_EXTERN int   writeMatlabFile(const char* filename, const char* moduleName);
+/**
+ * Returns the same output as writeMatlabFile, but to a char* array instead of to a file.  Returns the string on success and NULL on failure.
+ *
+ *@see writeMatlabFile
+ */
+LIB_EXTERN char* getMatlabString(const char* moduleName);
+
 /*
  * Writes out a jarnac-formatted file containing a 'flattened' version of the current module (one where all the species and reactions are listed in the same model).  This has *not* been very extensively tested, and many aspects of the model may be dropped.  But the basics should be there.  Returns 1 on success, 0 on failure (and sets an error).
  */

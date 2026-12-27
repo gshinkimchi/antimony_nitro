@@ -45,17 +45,14 @@ Translator::Translator(QTAntimony* app, QString filename)
 {
     setAcceptDrops(true);
     QAction* actionFlattenSBML = new QAction(tr("&Flatten SBML tab(s)"), this);
-    //We need to know if we should display SBML tabs, CellML tabs, or both:
+    //We need to know which tabs we should display:
     QSettings qset(ORG, APP);
     qset.sync();
     bool displaysbml = true;
     displaysbml = (qset.value("displaysbml", displaysbml).toBool());
     bool displaycellml = false;
     displaycellml = (qset.value("displaycellml", displaycellml).toBool());
-#ifdef NCELLML
-    displaysbml = true;
-    displaycellml = false;
-#endif
+    bool displaymatlab = qset.value("displaymatlab", false).toBool();
 
     bool flattensbml = false;
     flattensbml = qset.value("flattensbml", flattensbml).toBool();
@@ -172,16 +169,15 @@ Translator::Translator(QTAntimony* app, QString filename)
     m_actionGoToLine->setEnabled(true);
 
     //View
-//LS DEBUG CELLML
-#ifndef NCELLML
-    //If we're able to see CellML, set what the user sees.
     QAction* sbmlTabs = new QAction(tr("&SBML tab(s)"), this);
     sbmlTabs->setCheckable(true);
     sbmlTabs->setChecked(displaysbml);
     QAction* cellmlTabs= new QAction(tr("&CellML tab"), this);
     cellmlTabs->setCheckable(true);
     cellmlTabs->setChecked(displaycellml);
-#endif
+    QAction* matlabTabs = new QAction(tr("&Matlab tab"), this);
+    matlabTabs->setCheckable(true);
+    matlabTabs->setChecked(displaymatlab);
     QAction* setAntimonyFont = new QAction(tr("Set &Antimony Font"), this);
     setAntimonyFont->setEnabled(true);
     QAction* setXMLFont = new QAction(tr("Set &XML Font"), this);
@@ -192,8 +188,6 @@ Translator::Translator(QTAntimony* app, QString filename)
     QAction* zoomOut = new QAction(tr("Zoom &out"), this);
     zoomOut->setShortcut(QKeySequence::ZoomOut);
     zoomOut->setEnabled(true);
-    QAction* addCellMLTab = new QAction(tr("Add CellML &Tab"), this);
-    QAction* setCellMLFont = new QAction(tr("Set &CellML Font"), this);
 
     //Help
     QAction* actionShowTutorial = new QAction(tr("Show &Tutorial"), this);
@@ -211,6 +205,7 @@ Translator::Translator(QTAntimony* app, QString filename)
     connect(m_antimony, SIGNAL(IsActive(QPlainTextEdit*)), m_goToLineDialog, SLOT(setPlainTextEdit(QPlainTextEdit*)));
     m_tabmanager->sbmlTabs(displaysbml);
     m_tabmanager->cellmlTabs(displaycellml);
+    m_tabmanager->matlabTabs(displaymatlab);
     if (filename != "") {
         QFile file(filename);
         QString filetext = "";
@@ -231,12 +226,8 @@ Translator::Translator(QTAntimony* app, QString filename)
                 m_antimony->setPlainText(filetext);
                 m_antimony->SetSavedFilename(filename);
                 m_antimony->SetOriginal();
-#ifndef NCELLML
-                if (displaycellml) {
-                    char* modname = getMainModuleName();
-                    AddCellMLTab(modname, getCellMLString(modname), true);
-                }
-#endif //NCELLML
+                m_tabmanager->ShowCellML();
+                m_tabmanager->ShowMatlab();
                 if (displaysbml) {
                     for (size_t mod=1; mod<getNumModules(); mod++) {
                         char* modname = getNthModuleName(static_cast<unsigned long>(mod));
@@ -260,10 +251,6 @@ Translator::Translator(QTAntimony* app, QString filename)
             }
             else if (loadSBMLFile(filename.toUtf8().data()) != -1) {
                 //Originally SBML
-#ifndef NCELLML
-                m_tabmanager->sbmlTabs(true);
-                sbmlTabs->setChecked(true);
-#endif
                 char* modname = getNthModuleName(getNumModules()-1);
                 SBMLDocument* document = readSBML(filename.toUtf8().data());
                 int level = document->getLevel();
@@ -274,18 +261,14 @@ Translator::Translator(QTAntimony* app, QString filename)
                 flattensbml = (compdoc == NULL);
                 m_antimony->SetFlatten(flattensbml);
                 m_tabmanager->SetFlattenSilently(flattensbml);
-                AddSBMLTab(modname, filetext, false, level, version);
-                m_tabmanager->firstsbmltextbox()->SetOriginal();
-                m_tabmanager->firstsbmltextbox()->SetSavedFilename(filename);
+                displaysbml = true;
+                sbmlTabs->setChecked(true);
+                AddOnlySBMLTab(modname, filetext, level, version)->SetSavedFilename(filename);
                 m_antimony->SetTranslatedText(getAntimonyString(NULL));
-#ifndef NCELLML
-                if (displaycellml) {
-                    AddCellMLTab(document->getIdAttribute().c_str(), getCellMLString(NULL), true);
-                }
-#endif
+                m_tabmanager->ShowCellML();
+                m_tabmanager->ShowMatlab();
                 delete document;
             }
-#ifndef NCELLML
             else if (loadCellMLFile(filename.toUtf8().data()) != -1) {
                 //Originally CellML
                 m_tabmanager->cellmlTabs(true);
@@ -297,6 +280,7 @@ Translator::Translator(QTAntimony* app, QString filename)
                 cellml->SetOriginal();
                 cellml->SetSavedFilename(filename);
                 m_antimony->SetTranslatedText(getAntimonyString(NULL));
+                m_tabmanager->ShowMatlab();
                 displaycellml = true;
                 if (displaysbml) {
                   //AddSBMLTab();
@@ -304,16 +288,18 @@ Translator::Translator(QTAntimony* app, QString filename)
                   m_tabmanager->TranslateCellML();
                 }
             }
-#endif
             else {
                 //Not a valid file of any format, but maybe we can tell if it's XML or not.
                 if (looksLikeXML) {
-                    bool iscellml = false;
+                    QString tabname = "SBML";
                     QRegExp cellmlorg("www.cellml.org");
                     if (filetext.contains(cellmlorg)) {
-                      iscellml = true;
+                      tabname = "CellML";
+                      displaycellml = true;
+                      cellmlTabs->setChecked(true);
                       m_tabmanager->cellmlTabs(true);
                       AddCellMLTab("", filetext, false);
+                      if (displaysbml) AddSBMLTab();
                       m_tabmanager->cellmltextbox()->SetSavedFilename(filename);
                       m_tabmanager->cellmltextbox()->SetFailedTranslation();
                       active = m_tabmanager->cellmltextbox();
@@ -321,8 +307,9 @@ Translator::Translator(QTAntimony* app, QString filename)
                     else {
                       //It's SBML.  Probably.  Re-read it as SBML to find the error:
                       loadSBMLFile(filename.toUtf8().data());
-                      AddSBMLTab("", filetext, false);
-                      m_tabmanager->firstsbmltextbox()->SetSavedFilename(filename);
+                      displaysbml = true;
+                      sbmlTabs->setChecked(true);
+                      AddOnlySBMLTab("", filetext, 3, 2)->SetSavedFilename(filename);
                       m_tabmanager->firstsbmltextbox()->SetFailedTranslation();
                       active = m_tabmanager->firstsbmltextbox();
                     }
@@ -333,21 +320,22 @@ Translator::Translator(QTAntimony* app, QString filename)
                     error = "// " + error;
                     QRegExp returns("\n");
                     error.replace(returns, "\n//  ");
-                    error = "// (Switch to the SBML tab to get the original faulty model.  Hit 'undo' if necessary.)\n" + error;
+                    error = "// (Switch to the " + tabname + " tab to get the original faulty model.  Hit 'undo' if necessary.)\n" + error;
                     m_antimony->ReplaceTextWith(error);
                     m_antimony->SetFailedTranslation();
                 }
                 else{
-                    AddSBMLTab();
+                    if (displaysbml) AddSBMLTab();
                     m_antimony->setPlainText(filetext);
                     m_antimony->SetSavedFilename(filename);
-                    m_tabmanager->textbox(1)->SetFailedTranslation();
-                    m_antimony->SetFailedTranslation();
+                    for (int tab=0; tab<m_tabmanager->count(); tab++) {
+                        m_tabmanager->textbox(tab)->SetFailedTranslation();
+                    }
                 }
             }
         }
     }
-    else {
+    else if (displaysbml) {
         AddSBMLTab();
     }
     active->SetActive();
@@ -390,10 +378,9 @@ Translator::Translator(QTAntimony* app, QString filename)
     connect(m_actionFind, SIGNAL(triggered()), m_findDialog, SLOT(show()));
     connect(m_actionFindReplace, SIGNAL(triggered()), m_findReplaceDialog, SLOT(show()));
     connect(m_actionGoToLine, SIGNAL(triggered()), m_goToLineDialog, SLOT(show()));
-#ifndef NCELLML
     connect(sbmlTabs, SIGNAL(toggled(bool)), m_tabmanager, SLOT(sbmlTabs(bool)));
     connect(cellmlTabs, SIGNAL(toggled(bool)), m_tabmanager, SLOT(cellmlTabs(bool)));
-#endif
+    connect(matlabTabs, SIGNAL(toggled(bool)), m_tabmanager, SLOT(matlabTabs(bool)));
     connect(m_antimony, SIGNAL(OriginalAvailable(bool)), m_actionRevertToOriginal, SLOT(setEnabled(bool)));
     connect(m_tabmanager, SIGNAL(FailedAntimonyTranslation()), m_antimony, SLOT(SetFailedTranslation()));
     connect(m_tabmanager, SIGNAL(FailedSBMLTranslation()), m_antimony, SLOT(SetFailedTranslation()));
@@ -449,10 +436,9 @@ Translator::Translator(QTAntimony* app, QString filename)
     viewmenu->addAction(zoomOut);
     viewmenu->addAction(setAntimonyFont);
     viewmenu->addAction(setXMLFont);
-#ifndef NCELLML
     viewmenu->addAction(sbmlTabs);
     viewmenu->addAction(cellmlTabs);
-#endif
+    viewmenu->addAction(matlabTabs);
 
 #ifdef 	SBW_INTEGRATION
     if (m_app->GetUseSBW()) {
@@ -473,8 +459,6 @@ Translator::Translator(QTAntimony* app, QString filename)
     connect(nextTab, SIGNAL(triggered()), m_tabmanager, SLOT(nextTab()));
 
 
-    m_tabmanager->sbmlTabs(displaysbml);
-    m_tabmanager->cellmlTabs(displaycellml);
     m_tabmanager->SetFlatten(flattensbml);
     m_tabmanager->SetAddDefaults(addDefaults);
     setBareNumbersAreDimensionless(isDimensionless);
@@ -528,22 +512,40 @@ void Translator::AddSBMLTab(QString name, QString text, bool translated, int lev
         sbml->SetOriginal();
     }
     m_tabmanager->addTab(sbml, sbml->GetTabName());
-    connect(sbml, SIGNAL(ActiveUndoAvailable(bool)), m_actionUndo, SLOT(setEnabled(bool)));
-    connect(sbml, SIGNAL(ActiveRedoAvailable(bool)), m_actionRedo, SLOT(setEnabled(bool)));
-    connect(sbml, SIGNAL(ActiveCopyAvailable(bool)), m_actionCut, SLOT(setEnabled(bool)));
-    connect(sbml, SIGNAL(ActiveCopyAvailable(bool)), m_actionCopy, SLOT(setEnabled(bool)));
-    connect(sbml, SIGNAL(TranslatedAvailable(bool)), m_actionRevertToTranslated, SLOT(setEnabled(bool)));
-    connect(sbml, SIGNAL(OriginalAvailable(bool)),   m_actionRevertToOriginal, SLOT(setEnabled(bool)));
-    connect(m_tabmanager, SIGNAL(FailedAntimonyTranslation()), sbml, SLOT(SetFailedTranslation()));
-    connect(m_tabmanager, SIGNAL(FailedSBMLTranslation()), sbml, SLOT(SetFailedTranslation()));
-    connect(m_tabmanager, SIGNAL(FailedCellMLTranslation()), sbml, SLOT(SetFailedTranslation()));
-    connect(sbml, SIGNAL(StartWatching(QString)), m_filewatcher, SLOT(StartWatching(QString)));
-    connect(sbml, SIGNAL(StopWatching(QString)), m_filewatcher, SLOT(StopWatching(QString)));
-    connect(m_filewatcher, SIGNAL(fileChanged(QString)), sbml, SLOT(FileChanged(QString)));
-    connect(sbml, SIGNAL(TabNameIsNow(QString,ChangeableTextBox*)), m_tabmanager, SLOT(TabNameIs(QString,ChangeableTextBox*)));
-    connect(sbml, SIGNAL(IsActive(QPlainTextEdit*)), m_findDialog, SLOT(setPlainTextEdit(QPlainTextEdit*)));
-    connect(sbml, SIGNAL(IsActive(QPlainTextEdit*)), m_findReplaceDialog, SLOT(setPlainTextEdit(QPlainTextEdit*)));
-    connect(sbml, SIGNAL(IsActive(QPlainTextEdit*)), m_goToLineDialog, SLOT(setPlainTextEdit(QPlainTextEdit*)));
+    ConnectTab(sbml);
+}
+
+//The first SBML tab, for a file that has to be shown there even if there normally is no such tab.
+SBMLTab* Translator::AddOnlySBMLTab(QString name, QString text, int level, int version)
+{
+    m_tabmanager->sbmlTabs(true); //This adds an empty tab if they were not shown.
+    if (m_tabmanager->firstsbmltextbox() == NULL) AddSBMLTab();
+    SBMLTab* sbml = static_cast<SBMLTab*>(m_tabmanager->firstsbmltextbox());
+    sbml->SetModelName(name);
+    sbml->setPlainText(text);
+    sbml->StoreLevelAndVersion(level, version);
+    sbml->SetOriginal();
+    return sbml;
+}
+
+void Translator::ConnectTab(ChangeableTextBox* tab)
+{
+    connect(tab, SIGNAL(ActiveUndoAvailable(bool)), m_actionUndo, SLOT(setEnabled(bool)));
+    connect(tab, SIGNAL(ActiveRedoAvailable(bool)), m_actionRedo, SLOT(setEnabled(bool)));
+    connect(tab, SIGNAL(ActiveCopyAvailable(bool)), m_actionCut, SLOT(setEnabled(bool)));
+    connect(tab, SIGNAL(ActiveCopyAvailable(bool)), m_actionCopy, SLOT(setEnabled(bool)));
+    connect(tab, SIGNAL(TranslatedAvailable(bool)), m_actionRevertToTranslated, SLOT(setEnabled(bool)));
+    connect(tab, SIGNAL(OriginalAvailable(bool)),   m_actionRevertToOriginal, SLOT(setEnabled(bool)));
+    connect(m_tabmanager, SIGNAL(FailedAntimonyTranslation()), tab, SLOT(SetFailedTranslation()));
+    connect(m_tabmanager, SIGNAL(FailedSBMLTranslation()), tab, SLOT(SetFailedTranslation()));
+    connect(m_tabmanager, SIGNAL(FailedCellMLTranslation()), tab, SLOT(SetFailedTranslation()));
+    connect(tab, SIGNAL(StartWatching(QString)), m_filewatcher, SLOT(StartWatching(QString)));
+    connect(tab, SIGNAL(StopWatching(QString)), m_filewatcher, SLOT(StopWatching(QString)));
+    connect(m_filewatcher, SIGNAL(fileChanged(QString)), tab, SLOT(FileChanged(QString)));
+    connect(tab, SIGNAL(TabNameIsNow(QString,ChangeableTextBox*)), m_tabmanager, SLOT(TabNameIs(QString,ChangeableTextBox*)));
+    connect(tab, SIGNAL(IsActive(QPlainTextEdit*)), m_findDialog, SLOT(setPlainTextEdit(QPlainTextEdit*)));
+    connect(tab, SIGNAL(IsActive(QPlainTextEdit*)), m_findReplaceDialog, SLOT(setPlainTextEdit(QPlainTextEdit*)));
+    connect(tab, SIGNAL(IsActive(QPlainTextEdit*)), m_goToLineDialog, SLOT(setPlainTextEdit(QPlainTextEdit*)));
 }
 
 void Translator::AddCellMLTab(QString name, QString text, bool translated)
@@ -566,22 +568,7 @@ void Translator::AddCellMLTab(QString name, QString text, bool translated)
   }
   if (newtab) {
     m_tabmanager->insertTab(1, m_cellml, m_cellml->GetTabName());
-    connect(m_cellml, SIGNAL(ActiveUndoAvailable(bool)), m_actionUndo, SLOT(setEnabled(bool)));
-    connect(m_cellml, SIGNAL(ActiveRedoAvailable(bool)), m_actionRedo, SLOT(setEnabled(bool)));
-    connect(m_cellml, SIGNAL(ActiveCopyAvailable(bool)), m_actionCut, SLOT(setEnabled(bool)));
-    connect(m_cellml, SIGNAL(ActiveCopyAvailable(bool)), m_actionCopy, SLOT(setEnabled(bool)));
-    connect(m_cellml, SIGNAL(TranslatedAvailable(bool)), m_actionRevertToTranslated, SLOT(setEnabled(bool)));
-    connect(m_cellml, SIGNAL(OriginalAvailable(bool)),   m_actionRevertToOriginal, SLOT(setEnabled(bool)));
-    connect(m_tabmanager, SIGNAL(FailedAntimonyTranslation()), m_cellml, SLOT(SetFailedTranslation()));
-    connect(m_tabmanager, SIGNAL(FailedSBMLTranslation()), m_cellml, SLOT(SetFailedTranslation()));
-    connect(m_tabmanager, SIGNAL(FailedCellMLTranslation()), m_cellml, SLOT(SetFailedTranslation()));
-    connect(m_cellml, SIGNAL(StartWatching(QString)), m_filewatcher, SLOT(StartWatching(QString)));
-    connect(m_cellml, SIGNAL(StopWatching(QString)), m_filewatcher, SLOT(StopWatching(QString)));
-    connect(m_filewatcher, SIGNAL(fileChanged(QString)), m_cellml, SLOT(FileChanged(QString)));
-    connect(m_cellml, SIGNAL(TabNameIsNow(QString,ChangeableTextBox*)), m_tabmanager, SLOT(TabNameIs(QString,ChangeableTextBox*)));
-    connect(m_cellml, SIGNAL(IsActive(QPlainTextEdit*)), m_findDialog, SLOT(setPlainTextEdit(QPlainTextEdit*)));
-    connect(m_cellml, SIGNAL(IsActive(QPlainTextEdit*)), m_findReplaceDialog, SLOT(setPlainTextEdit(QPlainTextEdit*)));
-    connect(m_cellml, SIGNAL(IsActive(QPlainTextEdit*)), m_goToLineDialog, SLOT(setPlainTextEdit(QPlainTextEdit*)));
+    ConnectTab(m_cellml);
   }
 }
 

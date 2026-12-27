@@ -2,6 +2,7 @@
 #include "Translator.h"
 #include "QTAntimony.h"
 #include "CellMLTab.h"
+#include "MatlabTab.h"
 #include "ChangeableTextBox.h"
 #include "CopyMessageBox.h"
 #include "SBMLTab.h"
@@ -22,11 +23,12 @@ using namespace std;
 
 TabManager::TabManager(QWidget* parent, QAction* flatten, bool doFlatten)
         : QTabWidget(parent),
-        m_oldtab(-1),
         m_anttab(0),
-        m_sbmltab(1),
         m_cellmltab(-1),
+        m_matlabtab(-1),
+        m_sbmltab(1),
         m_flatten(doFlatten),
+        m_addDefaults(false),
         m_actionFlatten(flatten)
 {
     connect(this, SIGNAL(currentChanged(int)), this, SLOT(SwitchTabs(int)));
@@ -127,6 +129,7 @@ void TabManager::setAntimonyFont()
 
 void TabManager::setXMLFont()
 {
+    if (count() < 2) return;
     bool ok;
     QFont font = QFontDialog::getFont(&ok, textbox(1)->font(), this);
     if (ok) {
@@ -163,18 +166,27 @@ void TabManager::zoomOut()
     }
 }
 
+//The order of the tabs:  Antimony, CellML, Matlab, and then any number of SBML tabs.
+void TabManager::NumberTabs(bool cellml, bool matlab, bool sbml)
+{
+  int next = m_anttab + 1;
+  m_cellmltab = cellml ? next++ : -1;
+  m_matlabtab = matlab ? next++ : -1;
+  m_sbmltab = sbml ? next : -1;
+}
+
 void TabManager::sbmlTabs(bool checked)
 {
   if (checked && m_sbmltab != -1) return; //Just making sure.
   if (!checked && m_sbmltab == -1) return; //Just making sure.
+  TranslateIfChanged(currentIndex());
   if (checked) {
     assert(m_sbmltab == -1);
     //Add an SBML Tab (TranslateAntimony will add any necessary extras)
-    if (m_cellmltab == -1) m_sbmltab = 1;
-    else m_sbmltab = 2;
+    NumberTabs(m_cellmltab != -1, m_matlabtab != -1, true);
     Translator* translator = static_cast<Translator*>(parent());
     translator->AddSBMLTab();
-    TranslateAntimony();
+    if (!textbox(m_anttab)->toPlainText().isEmpty()) TranslateAntimony();
   }
   else {
     assert(m_sbmltab > 0);
@@ -190,25 +202,74 @@ void TabManager::cellmlTabs(bool checked)
   if (checked && m_cellmltab != -1) return; //reconfirm
   if (!checked && m_cellmltab == -1) return; //reconfirm
   Translator* translator = static_cast<Translator*>(parent());
+  TranslateIfChanged(currentIndex());
   if (checked) {
-    assert(m_cellmltab == -1);
-    //Add a CellML Tab
-    m_cellmltab = 1;
-    if (m_sbmltab==1) {
-      m_sbmltab = 2;
-    }
-    Translator* translator = static_cast<Translator*>(parent());
+    NumberTabs(true, m_matlabtab != -1, m_sbmltab != -1);
     translator->AddCellMLTab();
-    TranslateAntimony();
+    if (LoadFromAntimony()) ShowCellML();
   }
   else {
-    //Remove the CellML Tab
-    assert(m_cellmltab == 1);
-    removeTab(1);
-    m_cellmltab = -1;
-    m_sbmltab = 1;
+    int tab = m_cellmltab;
+    NumberTabs(false, m_matlabtab != -1, m_sbmltab != -1);
+    removeTab(tab);
     translator->clearCellMLTab();
   }
+}
+
+void TabManager::matlabTabs(bool checked)
+{
+  if (checked == (m_matlabtab != -1)) return;
+  TranslateIfChanged(currentIndex());
+  if (checked) {
+    NumberTabs(m_cellmltab != -1, true, m_sbmltab != -1);
+    MatlabTab* tab = new MatlabTab();
+    insertTab(m_matlabtab, tab, tab->GetTabName());
+    static_cast<Translator*>(parent())->ConnectTab(tab);
+    if (LoadFromAntimony()) ShowMatlab();
+  }
+  else {
+    QWidget* tab = widget(m_matlabtab);
+    int number = m_matlabtab;
+    NumberTabs(m_cellmltab != -1, false, m_sbmltab != -1);
+    removeTab(number);
+    tab->deleteLater();
+  }
+}
+
+//The text for a tab, or a comment with the reason why there is none.
+static QString TextOrError(const char* text, const QString& before, const QString& after)
+{
+  if (text != NULL) return QString(text);
+  QString error(getLastError());
+  if (after.isEmpty()) error.replace("\n", "\n" + before);
+  else error.replace("--", "- -"); //XML does not allow this in a comment.
+  return before + error + after;
+}
+
+void TabManager::ShowCellML()
+{
+  if (m_cellmltab == -1) return;
+  ChangeableTextBox* tab = textbox(m_cellmltab);
+  tab->SetModelName(QString(getMainModuleName()));
+  tab->SetTranslatedText(TextOrError(getCellMLString(NULL), "<!-- ", " -->\n"));
+}
+
+void TabManager::ShowMatlab()
+{
+  if (m_matlabtab == -1) return;
+  textbox(m_matlabtab)->SetTranslatedText(TextOrError(getMatlabString(NULL), "% ", ""));
+}
+
+//Another window may have loaded something else since the last translation, or only one of the models may be
+// loaded.  The Antimony tab always has all of them.
+bool TabManager::LoadFromAntimony()
+{
+  ChangeableTextBox* anttab = textbox(m_anttab);
+  if (anttab->toPlainText().isEmpty() || anttab->IsFailed()) return false;
+  clearPreviousLoads();
+  if (loadAntimonyString(anttab->toPlainText().toUtf8().data()) == -1) return false;
+  if (m_addDefaults) addDefaultInitialValues(NULL);
+  return true;
 }
 
 ChangeableTextBox* TabManager::GetActiveEditor()
@@ -216,16 +277,28 @@ ChangeableTextBox* TabManager::GetActiveEditor()
     return textbox(currentIndex());
 }
 
+//Whether the user wrote something that was not translated yet.
+static bool IsChanged(ChangeableTextBox* tab)
+{
+    return tab != NULL &&
+        !tab->IsOriginal() &&
+        !tab->IsTranslated() &&
+        !tab->IsMixed() &&
+        !tab->IsFailed();
+}
+
+void TabManager::TranslateIfChanged(int tab)
+{
+    if (IsChanged(textbox(tab))) Translate(tab);
+}
+
 void TabManager::SwitchTabs(int tab)
 {
-    ChangeableTextBox* oldtab = textbox(m_oldtab);
+    ChangeableTextBox* oldtab = static_cast<ChangeableTextBox*>(m_oldtab.data());
     ChangeableTextBox* newtab = textbox(tab);
-    if ((oldtab != NULL) &&
-        !oldtab->IsOriginal() &&
-        !oldtab->IsTranslated() &&
-        !oldtab->IsMixed() &&
-        !oldtab->IsFailed()) {
-        Translate(m_oldtab);
+    if (newtab == NULL) return;
+    if (IsChanged(oldtab)) {
+        Translate(indexOf(oldtab));
     }
     else if ((oldtab != NULL) &&
              !oldtab->IsFailed()) {
@@ -237,13 +310,13 @@ void TabManager::SwitchTabs(int tab)
         textbox(tab)->setFocus();
     }
     newtab->NewlyActive();
-    m_oldtab = tab;
+    m_oldtab = newtab;
 }
 
 void TabManager::nextTab()
 {
     int tab = currentIndex()+1;
-    if (tab>count()) tab=0;
+    if (tab>=count()) tab=0;
     setCurrentIndex(tab);
 }
 
@@ -273,7 +346,7 @@ void TabManager::TranslateCellML()
 
 void TabManager::Translate(int tab)
 {
-    if (tab==-1) return;
+    if (tab==-1 || tab==m_matlabtab) return; //Nothing can read Matlab.
     ChangeableTextBox* oldtab = textbox(tab);
     if (oldtab == NULL) return;
     setUpdatesEnabled(false);
@@ -351,17 +424,8 @@ void TabManager::TranslateAntimony(QString& text)
     if (m_addDefaults) {
       addDefaultInitialValues(NULL);
     }
-    //Translate to CellML if need be:
-	if (m_cellmltab != -1) {
-		ChangeableTextBox* cellmltab = textbox(m_cellmltab);
-		char* mainmodel = getMainModuleName();
-#ifdef NCELLML
-    cellmltab->SetTranslatedText("Unable to translate CellML Text");
-#else
-    char* cellmltext = getCellMLString(mainmodel); //LS DEBUG CELLML
-		cellmltab->SetTranslatedText(QString(cellmltext));
-#endif
-	}
+    ShowCellML();
+    ShowMatlab();
     //Translate to SBML if need be:
 	if (m_sbmltab != -1) {
 		long nummods = getNumModules();
@@ -433,9 +497,12 @@ void TabManager::TranslateSBML(int tab, const QString& text)
     }
     else {
       anttab->ReplaceModelWithString(oldmodelname, QString(antimonytext));
+      if (count() - m_sbmltab > 1) {
+        LoadFromAntimony();
+      }
       //Now set the antimony tab type appropriately.
       bool someSBMLtranslated = false;
-      for (int sbml=1; sbml<count(); sbml++) {
+      for (int sbml=m_sbmltab; sbml<count(); sbml++) {
         if (!textbox(sbml)->IsOriginal()) {
           someSBMLtranslated = true;
         }
@@ -447,24 +514,17 @@ void TabManager::TranslateSBML(int tab, const QString& text)
         anttab->SetTranslated();
       }
     }
-#ifndef NCELLML
-    if (m_cellmltab != -1) {
-      char* cellmltext = getCellMLString(NULL);
-      CellMLTab* cellmltab = static_cast<CellMLTab*>(textbox(m_cellmltab));
-      cellmltab->SetTranslatedText(QString(cellmltext));
-      cellmltab->SetTranslated();
-    }
-#endif
+    ShowCellML();
+    ShowMatlab();
 }
 
 void TabManager::TranslateCellML(QString& text)
 {
+    if (text.isEmpty()) {
+      return;
+    }
     textbox(m_cellmltab)->SetOriginal();
-#ifdef NCELLML
-    long handle = loadSBMLString(text.toUtf8().data());
-#else
     long handle = loadCellMLString(text.toUtf8().data());
-#endif
     if (handle == -1) {
         //error condition
         char* error = getLastError();
@@ -477,6 +537,7 @@ void TabManager::TranslateCellML(QString& text)
         ChangeableTextBox* anttab = textbox(m_anttab);
         anttab->SetTranslatedText(QString(antimonytext));
     }
+    ShowMatlab();
     if (m_sbmltab != -1) {
         Translator* translator = static_cast<Translator*>(parent());
         long nummods = getNumModules();
@@ -586,7 +647,7 @@ void TabManager::SetFlatten(bool flatten)
   // The model is already loaded in the registry (tabs are kept synchronized
   // on every switch/translate), so getting the other flatten representation
   // doesn't need a reload at all.
-  for (int tnum=m_sbmltab; tnum<count(); tnum++) {
+  for (int tnum=m_sbmltab; tnum!=-1 && tnum<count(); tnum++) {
     SBMLTab* sbmltab = static_cast<SBMLTab*>(textbox(tnum));
     QString modelname = sbmltab->GetModelName();
     QString SBML;
@@ -716,7 +777,7 @@ bool TabManager::CanIClose()
     }
     bool someunsaved = false;
     for (int tab=0; tab<count(); tab++) {
-        if (!textbox(tab)->IsSaved()) {
+        if (!textbox(tab)->IsTranslated() && !textbox(tab)->IsSaved()) {
             someunsaved=true;
         }
     }
@@ -759,5 +820,6 @@ void TabManager::SaveTabDisplay()
     qset.sync();
     qset.setValue("displaysbml", (m_sbmltab!= -1));
     qset.setValue("displaycellml", (m_cellmltab != -1));
+    qset.setValue("displaymatlab", (m_matlabtab != -1));
     qset.setValue("flattensbml", m_flatten);
 }

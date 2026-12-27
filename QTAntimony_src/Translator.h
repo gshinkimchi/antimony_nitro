@@ -8,6 +8,7 @@
 class AntimonyTab;
 class SBMLTab;
 class CellMLTab;
+class ChangeableTextBox;
 class TabManager;
 class QTAntimony;
 class FileWatcher;
@@ -56,6 +57,7 @@ public:
     Translator(QTAntimony* app, QString filename="");
     //~Translator();  //Hmm, do we need destructors here?
     void AddSBMLTab(QString name = "", QString text = "", bool translated=true, int level=3, int version=2);
+    SBMLTab* AddOnlySBMLTab(QString name, QString text, int level, int version);
     void AddCellMLTab(QString name = "", QString text = "", bool translated=true);
     void SetSBMLTab(QString model);
     bool IsBlank();
@@ -63,6 +65,7 @@ public:
     virtual void dragEnterEvent(QDragEnterEvent *event);
     virtual void dropEvent(QDropEvent *event);
     void clearCellMLTab();
+    void ConnectTab(ChangeableTextBox* tab);
 	
 public slots:
     void SetPasteAvailability();

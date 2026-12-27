@@ -31,12 +31,13 @@ int main(int argc, char** argv)
   options += "\n\t-o sbml-comp: Output all models in a single SBML file using the\n\t               'comp' package.";
   options += "\n\t-o allsbml  : Output each model and submodel as a separate SBML model";
   options += "\n\t-o cellml   : Output the 'main' model as CellML";
+  options += "\n\t-o matlab   : Output the 'main' model as a Matlab function";
   instructions += ",\nSBML, and CellML.";
   instructions += "\n\nYou must use at least one of the following options to set the output format\nof this translator:\n";
   instructions += options;
   instructions += "\n\nEach file will be exported to the desired format separately.  Multiple output\nformats are possible; a separate '-o [format]' is needed for each output format.\nThis means that if you give sbtranslate two input files and two output formats,\nit will write four files by default: one for each file in each format.";
   instructions += "\n\nsbtranslate takes as input any number of valid model files in any of the\nformats it understands.  If no files are provided, it reads input from stdin\nand attempts to parse that in one of its known model formats.";
-  instructions += "\n\nBy default, sbtranslate will output files in the working directory with the\nsame name as the original file, minus that file's extention, plus '.txt' for\nantimony output, '.xml' for SBML output, and '.cellml' for CellML output.\nIf the file was originally in the same format as the desired output, '_rt'\n(for 'roundtrip') is appended to the filename before the extention.  If the input was stdin, output will by default be written to\nstdout.";
+  instructions += "\n\nBy default, sbtranslate will output files in the working directory with the\nsame name as the original file, minus that file's extention, plus '.txt' for\nantimony output, '.xml' for SBML output, '.cellml' for CellML\noutput, and '.m' for Matlab output.\nIf the file was originally in the same format as the desired output, '_rt'\n(for 'roundtrip') is appended to the filename before the extention.  If the input was stdin, output will by default be written to\nstdout.";
   instructions += "\n\nTo change this behavior, the following options may be used:";
   instructions += "\n\t-outfile [filename] : All output is written to the given file.";
   instructions += "\n\t-prefix [prefix]    : All outfiles are prepended with the given\n\t\t\t      prefix.";
@@ -49,6 +50,7 @@ int main(int argc, char** argv)
   bool outputcompsbml = false;
   bool outputallsbml = false;
   bool outputcellml = false;
+  bool outputmatlab = false;
   string outfilename = "";
   string prefix = "";
   bool readstdin = false;
@@ -79,6 +81,9 @@ int main(int argc, char** argv)
         }
         else if (CaselessStrCmp(outfmt, "cellml")) {
           outputcellml = true;
+        }
+        else if (CaselessStrCmp(outfmt, "matlab")) {
+          outputmatlab = true;
         }
         else if (CaselessStrCmp(outfmt, "sbml")) {
 #ifndef SBML
@@ -158,7 +163,7 @@ int main(int argc, char** argv)
       return retval;
     }
   }
-  if (!(outputantimony || outputsbml || outputallsbml || outputcompsbml || outputcellml)) {
+  if (!(outputantimony || outputsbml || outputallsbml || outputcompsbml || outputcellml || outputmatlab)) {
         cerr << "You must provide an output option using the '-o' flag.  Valid options are:\n" << options << "\n\nUse '-h' for more options." << endl;
         return 1;
   }
@@ -393,6 +398,37 @@ int main(int argc, char** argv)
         }
         if (writeCellMLFile(cellmloutname.c_str(), NULL))  { //NULL for 'all models'
           cout << "Successfully wrote " << cellmloutname << endl;
+        }
+        else {
+          cerr << getLastError() << endl;
+          retval = 1;
+        }
+      }
+    }
+    if (outputmatlab) {
+      if (writestdout) {
+        char* matlab = getMatlabString(NULL);
+        if (matlab != NULL) {
+          cout << matlab << endl;
+        }
+        else {
+          cerr << getLastError() << endl;
+          retval = 1;
+        }
+      }
+      else {
+        string matlaboutname = outfilename;
+        if (matlaboutname == "") {
+          if (use_stdin) {
+            matlaboutname = fullprefix + "matlab.m";
+          }
+          else {
+            matlaboutname = fullprefix + infilenodir;
+            matlaboutname = matlaboutname.substr(0, matlaboutname.find_last_of('.')) + ".m";
+          }
+        }
+        if (writeMatlabFile(matlaboutname.c_str(), NULL)) {
+          cout << "Successfully wrote " << matlaboutname << endl;
         }
         else {
           cerr << getLastError() << endl;

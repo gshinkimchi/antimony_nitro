@@ -19,6 +19,37 @@ def simulator(sbml):
     return ret
 
 
+class Original:
+    """What roadrunner says about an SBML model, by the names that the equations have."""
+
+    def __init__(self, sbml):
+        self.model, self.simulator = libsbml.readSBMLFromString(sbml).getModel(), simulator(sbml)
+        model = self.model
+        self.species = {s.getId(): s for s in model.getListOfSpecies()}
+        self.ids = set(self.species) | {e.getId() for l in (model.getListOfParameters(), model.getListOfCompartments(), model.getListOfReactions()) for e in l}
+        self.ids |= {e.getId() for r in model.getListOfReactions() for l in (r.getListOfReactants(), r.getListOfProducts()) for e in l if e.isSetId()}
+
+    def source(self, name):  # A species in a compartment that changes has its amount as the state.
+        return name[:-7] if name not in self.ids and name.endswith('_amount') and name[:-7] in self.species else name
+
+    def has(self, name):
+        return self.source(name) in self.ids
+
+    def is_concentration(self, name):
+        return name in self.species and not self.species[name].getHasOnlySubstanceUnits()
+
+    def value(self, name):
+        return float(self.simulator.getValue('[' + name + ']' if self.is_concentration(name) else self.source(name)))
+
+    def rate(self, name):
+        ret = float(self.simulator.getValue(self.source(name) + "'"))
+        if self.is_concentration(name):  # roadrunner gives that of the amount
+            volume = self.species[name].getCompartment()
+            if self.model.getRateRuleByVariable(volume): ret -= self.value(name) * float(self.simulator.getValue(volume + "'"))
+            ret /= self.value(volume)
+        return ret
+
+
 def check(path):
     antimony.clearPreviousLoads(); antimony.freeAll()
     if antimony.loadFile(path) < 0: return 'NOLOAD'
@@ -29,42 +60,23 @@ def check(path):
     if antimony.loadString(antimony.getAntimonyString()) < 0: return 'WRONG ' + antimony.getLastError()
     if '<algebraicRule' in first + second: return 'SKIPPED'
 
-    model, back = (libsbml.readSBMLFromString(s).getModel() for s in (first, second))
-    a, b = simulator(first), simulator(second)
-    species = {s.getId(): s for s in model.getListOfSpecies()}
-    ids = set(species) | {e.getId() for l in (model.getListOfParameters(), model.getListOfCompartments(), model.getListOfReactions()) for e in l}
-    ids |= {e.getId() for r in model.getListOfReactions() for l in (r.getListOfReactants(), r.getListOfProducts()) for e in l if e.isSetId()}
+    a, b = Original(first), simulator(second)
+    back = libsbml.readSBMLFromString(second).getModel()
     symbols = {p.getId() for p in back.getListOfParameters()}
     states = [r.getVariable() for r in back.getListOfRules() if r.isRate()]
-
-    def source(name):  # A species in a compartment that changes has its amount as the state.
-        return name[:-7] if name not in ids and name.endswith('_amount') and name[:-7] in species else name
-
-    def value(name):
-        base = source(name)
-        concentration = base == name and name in species and not species[name].getHasOnlySubstanceUnits()
-        return float(a.getValue('[' + name + ']' if concentration else base))
-
-    def rate(name):
-        base, ret = source(name), float(a.getValue(source(name) + "'"))
-        if base == name and name in species and not species[name].getHasOnlySubstanceUnits():  # roadrunner gives that of the amount
-            volume = species[name].getCompartment()
-            if model.getRateRuleByVariable(volume): ret -= value(name) * float(a.getValue(volume + "'"))
-            ret /= value(volume)
-        return ret
 
     count, wrong = 0, []
     for start, end in ((0, 0), (0, .1), (.1, 1), (1, 10), (10, 50)):
         if end:
-            try: a.simulate(start, end, 2)
+            try: a.simulator.simulate(start, end, 2)
             except RuntimeError: break  # The model itself cannot be simulated further.
             b.getModel().setTime(end)
             for name in states:
-                if name in symbols: b.setValue(name, value(name) if source(name) in ids else end)
+                if name in symbols: b.setValue(name, a.value(name) if a.has(name) else end)
         scale = max([0] + [abs(float(b.getValue(n + e))) for n in states for e in ('', "'")])
-        pairs = [(n, value(n), float(b.getValue(n)), 0) for n in symbols if source(n) in ids]
+        pairs = [(n, a.value(n), float(b.getValue(n)), 0) for n in symbols if a.has(n)]
         for name in states:
-            try: pairs.append((name + "'", rate(name), float(b.getValue(name + "'")), scale))
+            try: pairs.append((name + "'", a.rate(name), float(b.getValue(name + "'")), scale))
             except RuntimeError: pass  # roadrunner has no rate for this symbol
         count += len(pairs)
         wrong += [(end, n, x, y) for n, x, y, s in pairs if not close(x, y, s)]

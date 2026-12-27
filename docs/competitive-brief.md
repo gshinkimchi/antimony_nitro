@@ -20,7 +20,8 @@ Date: 2026-12-24, with the outcome added on 2026-12-25. Decision: what this fork
 | `revertTo` damages models with conversion factors, and several models in one file lose settings | None, found while testing | Fixed |
 | Parentheses in formulas from SBML are lost, which changes their value | None, found while testing | Fixed |
 | CellML 2 | [86](https://github.com/sys-bio/antimony/issues/86) | [Done](cellml.md), without a new library |
-| Matlab tab in the editor | [26](https://github.com/sys-bio/antimony/issues/26) | Not done |
+| Matlab tab in the editor | [26](https://github.com/sys-bio/antimony/issues/26) | [Done](matlab.md) |
+| Formulas that use a value of a submodel are rejected | None, found while testing | Fixed |
 
 The rest of this document is the analysis from before that work.
 

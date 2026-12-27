@@ -340,7 +340,7 @@ void Module::FindOrCreateLocalVersionOf(const Variable* var, libsbml::Model* sbm
   rb->setIdRef(varname[1]);
   SBaseRef* sbr = rb;
   for (size_t sub=2; sub<varname.size(); sub++) {
-    sbr = rb->createSBaseRef();
+    sbr = sbr->createSBaseRef();
     sbr->setIdRef(varname[sub]);
   }
   if (isunit) {
@@ -2652,6 +2652,9 @@ void Module::CreateSBMLModel(bool comp, bool layout)
       ASTNode* astnode = parseStringToASTNode(formula->ToSBMLString());
       algrule->setMath(astnode);
       delete astnode;
+      if (comp) {
+          formula->AddReferencedVariablesTo(referencedVars);
+      }
       algrule->setIdAttribute(arvar->GetNameDelimitedBy(cc));
       arvar->TransferAnnotationTo(algrule, GetModuleName() + "." + arvar->GetNameDelimitedBy(cc));
       if (arvar->GetDisplayName() != "") {
@@ -2836,6 +2839,9 @@ void Module::CreateSBMLModel(bool comp, bool layout)
       sbmlasnt->setMath(ASTasnt);
       delete ASTasnt;
     }
+    if (comp) {
+      event->AddReferencedVariablesTo(referencedVars);
+    }
   }
 
   //Interactions
@@ -2907,6 +2913,9 @@ void Module::CreateSBMLModel(bool comp, bool layout)
         }
         convar->TransferAnnotationTo(constraint, GetModuleName() + "." + convar->GetNameDelimitedBy(cc));
         constraint->setMath(antconstraint->getASTNode());
+        if (comp) {
+            formula->AddReferencedVariablesTo(referencedVars);
+        }
 #ifdef LIBSBML_HAS_PACKAGE_FBC
     }
 #endif
@@ -3233,7 +3242,7 @@ void Module::CreateSBMLModel(bool comp, bool layout)
   m_symbolIndex.clear();
 }
 
-void Module::SetAssignmentFor(Model* sbmlmod, const Variable* var, const map<const Variable*, Variable>& syncmap, bool comp, set<pair<string, const Variable*> > referencedVars)
+void Module::SetAssignmentFor(Model* sbmlmod, const Variable* var, const map<const Variable*, Variable>& syncmap, bool comp, set<pair<string, const Variable*> >& referencedVars)
 {
   bool useinitial = true;
   bool useassignment = true;
